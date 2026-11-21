@@ -46,6 +46,7 @@ class LoyaltyRedeemView(APIView):
     checkout (see docs/api/checkout.md)."""
 
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "coupon"
 
     def post(self, request):
         serializer = LoyaltyRedeemSerializer(data=request.data)

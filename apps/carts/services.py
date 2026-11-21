@@ -9,6 +9,37 @@ from apps.catalog.models import ProductVariant
 from apps.core.error_codes import ApplicationError, ErrorCodes
 
 
+def get_cart(request):
+    """
+    The open cart this request already has, or None — never creates anything.
+
+    Reading or emptying a cart must not write: a guest with no cookie used to
+    get a fresh session row and a fresh cart on every GET, so a loop of plain
+    requests could fill both tables. A guest's cart (and session) is created
+    only when they put the first item in it (get_or_create_cart).
+    """
+    if request.user.is_authenticated:
+        return Cart.objects.filter(user=request.user, status=CartStatus.OPEN).first()
+    session_key = request.session.session_key
+    if not session_key:
+        return None
+    return Cart.objects.filter(session_key=session_key, user=None, status=CartStatus.OPEN).first()
+
+
+def empty_cart_payload() -> dict:
+    """What a cart response looks like before the first item: no id, nothing stored."""
+    return {
+        "id": None,
+        "currency": "EGP",
+        "coupon_code": "",
+        "items": [],
+        "subtotal": "0",
+        "item_count": 0,
+        "created_at": None,
+        "updated_at": None,
+    }
+
+
 def get_or_create_cart(request) -> Cart:
     if request.user.is_authenticated:
         cart, _ = Cart.objects.get_or_create(user=request.user, status=CartStatus.OPEN, defaults={})
@@ -19,6 +50,12 @@ def get_or_create_cart(request) -> Cart:
     session_key = request.session.session_key
     cart, _ = Cart.objects.get_or_create(session_key=session_key, user=None, status=CartStatus.OPEN, defaults={})
     return cart
+
+
+def assert_variant_addable(variant_id) -> None:
+    """Refuse a size that does not exist or is off sale — before any cart exists."""
+    if not ProductVariant.objects.filter(pk=variant_id, is_active=True).exists():
+        raise ApplicationError(ErrorCodes.VARIANT_NOT_FOUND, "Product variant not found or inactive.")
 
 
 @transaction.atomic

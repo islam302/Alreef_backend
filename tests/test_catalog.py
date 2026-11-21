@@ -186,6 +186,10 @@ def test_product_detail_survives_repeated_views_by_the_same_guest(
     MultipleObjectsReturned on every later view, leaving the product page
     permanently 500 for that visitor."""
     slug = product_with_variant_and_stock["product"].slug
+    # A guest's history starts once they have a session — the first cart item
+    # opens one (a cookie-less view no longer creates sessions or rows).
+    variant = product_with_variant_and_stock["variant"]
+    api_client.post("/api/v1/cart/items/", {"variant_id": variant.id, "quantity": 1}, format="json")
 
     for _ in range(4):
         response = api_client.get(f"/api/v1/products/{slug}/")

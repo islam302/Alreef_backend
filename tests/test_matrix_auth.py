@@ -301,6 +301,11 @@ def test_a_weak_new_password_is_refused_and_the_token_survives(account):
 def test_requesting_two_resets_leaves_both_links_usable_until_one_is_spent(account):
     with mock.patch(SEND):
         APIClient().post(RESET, {"email": EMAIL}, format="json")
+        # A second ask inside two minutes sends nothing (apps.core.mail_guard);
+        # past that gap it sends a second link.
+        from django.core.cache import cache
+
+        cache.clear()
         APIClient().post(RESET, {"email": EMAIL.upper()}, format="json")
     tokens = list(PasswordResetToken.objects.filter(user=account).values_list("token", flat=True))
     assert len(tokens) == 2

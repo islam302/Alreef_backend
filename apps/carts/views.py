@@ -9,6 +9,7 @@ from apps.carts.serializers import (
     CartSerializer,
     UpdateCartItemSerializer,
 )
+from apps.core.error_codes import ApplicationError, ErrorCodes
 from apps.core.response import success_response
 from apps.core.schema import envelope
 
@@ -19,22 +20,38 @@ class CartDetailView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
-        cart = services.get_or_create_cart(request)
+        cart = services.get_cart(request)
+        if cart is None:
+            return success_response(services.empty_cart_payload())
         return success_response(CartSerializer(cart).data)
 
     def delete(self, request):
-        cart = services.get_or_create_cart(request)
+        cart = services.get_cart(request)
+        if cart is None:
+            return success_response(services.empty_cart_payload(), message="Cart cleared.")
         services.clear_cart(cart)
         return success_response(CartSerializer(cart).data, message="Cart cleared.")
+
+
+def _existing_cart(request):
+    """The request's cart for changing an item; without one there is no item to change."""
+    cart = services.get_cart(request)
+    if cart is None:
+        raise ApplicationError(ErrorCodes.CART_ITEM_NOT_FOUND, "Cart item not found.")
+    return cart
 
 
 @extend_schema(tags=["Cart"], request=AddCartItemSerializer, responses=CartSerializer)
 class CartAddItemView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "cart"
 
     def post(self, request):
         serializer = AddCartItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        # Check the size first: a request for a size that does not exist (or
+        # is off sale) must not leave a new cart and session behind.
+        services.assert_variant_addable(serializer.validated_data["variant_id"])
         cart = services.get_or_create_cart(request)
         services.add_item(cart, **serializer.validated_data)
         cart.refresh_from_db()
@@ -44,17 +61,18 @@ class CartAddItemView(APIView):
 @extend_schema(tags=["Cart"], request=UpdateCartItemSerializer, responses=CartSerializer)
 class CartItemDetailView(APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "cart"
 
     def patch(self, request, item_id):
         serializer = UpdateCartItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        cart = services.get_or_create_cart(request)
+        cart = _existing_cart(request)
         services.update_item_quantity(cart, item_id=item_id, quantity=serializer.validated_data["quantity"])
         cart.refresh_from_db()
         return success_response(CartSerializer(cart).data, message="Cart updated.")
 
     def delete(self, request, item_id):
-        cart = services.get_or_create_cart(request)
+        cart = _existing_cart(request)
         services.remove_item(cart, item_id=item_id)
         cart.refresh_from_db()
         return success_response(CartSerializer(cart).data, message="Item removed.")
@@ -68,7 +86,9 @@ class CartApplyCouponView(APIView):
     def post(self, request):
         serializer = ApplyCouponSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        cart = services.get_or_create_cart(request)
+        cart = services.get_cart(request)
+        if cart is None:
+            raise ApplicationError(ErrorCodes.CART_EMPTY, "Add a product to your cart before applying a coupon.")
 
         from apps.coupons.services import validate_coupon_for_cart
 
@@ -78,7 +98,9 @@ class CartApplyCouponView(APIView):
         return success_response(CartSerializer(cart).data, message="Coupon applied.")
 
     def delete(self, request):
-        cart = services.get_or_create_cart(request)
+        cart = services.get_cart(request)
+        if cart is None:
+            return success_response(services.empty_cart_payload(), message="Coupon removed.")
         cart.coupon_code = ""
         cart.save(update_fields=["coupon_code"])
         return success_response(CartSerializer(cart).data, message="Coupon removed.")
@@ -108,6 +130,7 @@ class CartMergeView(APIView):
     """
 
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "cart"
 
     def post(self, request):
         from apps.carts.models import Cart, CartStatus

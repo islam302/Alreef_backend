@@ -9,8 +9,8 @@ def track(*, event_type: str, request=None, user=None, product_id=None, order_id
 
     session_key = ""
     if request is not None:
-        if not request.session.session_key:
-            request.session.save()
+        # Use the session the visitor already has; never open one just to
+        # count an event (that made every anonymous event a new session).
         session_key = request.session.session_key or ""
         user = user or (request.user if getattr(request, "user", None) and request.user.is_authenticated else None)
 

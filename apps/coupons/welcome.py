@@ -14,7 +14,10 @@ Two steps, and the browser holds nothing it can change:
    first shown — not after the claim, so signing in late does not restart the
    clock.
 
-An account gets one welcome coupon, ever, and only before its first order.
+A PERSON gets one welcome coupon, ever, and only before their first order.
+A person is their account and their phone numbers: a new account with the
+same phone is the same person. And a token is spent by its first claim — the
+same device link cannot mint a coupon for a second account.
 """
 
 import secrets
@@ -61,6 +64,7 @@ def read_token(token: str) -> dict:
     try:
         payload = signing.loads(token or "", salt=SALT)
         percentage, issued_at = int(payload["p"]), int(payload["t"])
+        nonce = str(payload.get("n") or "")
     except (signing.BadSignature, KeyError, TypeError, ValueError):
         raise ApplicationError(ErrorCodes.WELCOME_OFFER_INVALID, "This offer is not valid.")
     # The signature proves the server wrote these numbers; this proves the
@@ -70,7 +74,7 @@ def read_token(token: str) -> dict:
     expires_at = _expires_at(issued_at)
     if expires_at <= timezone.now():
         raise ApplicationError(ErrorCodes.WELCOME_OFFER_EXPIRED, "This offer has expired.")
-    return {"token": token, "percentage": percentage, "expires_at": expires_at}
+    return {"token": token, "percentage": percentage, "expires_at": expires_at, "nonce": nonce}
 
 
 def current_coupon(user) -> Coupon | None:
@@ -89,10 +93,44 @@ def current_coupon(user) -> Coupon | None:
     return coupon
 
 
-def _has_ordered(user) -> bool:
+def _phones(*numbers) -> set[str]:
+    from apps.orders.guest import normalize_phone
+
+    return {normalize_phone(str(p)) or str(p) for p in numbers if p}
+
+
+def has_had_first_order(user=None, phone: str = "") -> bool:
+    """
+    Whether this person already ordered (cancelled orders do not count) or
+    already spent a welcome coupon — matched by account AND by every phone
+    they use, so a fresh account or a guest checkout with the same number is
+    the same person.
+    """
+    from django.db.models import Q
+
+    from apps.coupons.models import CouponUsage
     from apps.orders.models import Order, OrderStatus
 
-    return Order.objects.filter(user=user).exclude(status=OrderStatus.CANCELLED).exists()
+    phones = _phones(phone, getattr(user, "phone", None) if user else None)
+    if user is not None and getattr(user, "is_authenticated", False):
+        phones |= _phones(*user.addresses.values_list("phone", flat=True)) if hasattr(user, "addresses") else set()
+    orders = Q()
+    usages = Q()
+    if user is not None and getattr(user, "is_authenticated", False):
+        orders |= Q(user=user)
+        usages |= Q(user=user)
+    for number in phones:
+        orders |= Q(customer_phone=number)
+        usages |= Q(order__customer_phone=number)
+    if not orders:
+        return False
+    if Order.objects.filter(orders).exclude(status=OrderStatus.CANCELLED).exists():
+        return True
+    return CouponUsage.objects.filter(usages, coupon__code__startswith=CODE_PREFIX).exists()
+
+
+def _has_ordered(user) -> bool:
+    return has_had_first_order(user)
 
 
 @transaction.atomic
@@ -109,6 +147,10 @@ def claim(*, user, token: str) -> Coupon:
         raise ApplicationError(ErrorCodes.WELCOME_OFFER_NOT_ELIGIBLE, "This account has already had its welcome offer.")
     if _has_ordered(user):
         raise ApplicationError(ErrorCodes.WELCOME_OFFER_NOT_ELIGIBLE, "The welcome offer is for a first order.")
+    # One token, one coupon: the link on a device cannot mint a second
+    # coupon for a second account.
+    if terms["nonce"] and Coupon.objects.filter(welcome_nonce=terms["nonce"]).exists():
+        raise ApplicationError(ErrorCodes.WELCOME_OFFER_NOT_ELIGIBLE, "This offer has already been used.")
 
     while True:
         code = CODE_PREFIX + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
@@ -125,4 +167,5 @@ def claim(*, user, token: str) -> Coupon:
         per_user_limit=1,
         owner=user,
         is_active=True,
+        welcome_nonce=terms["nonce"][:32],
     )

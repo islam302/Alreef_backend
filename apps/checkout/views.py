@@ -4,7 +4,7 @@ from rest_framework import permissions
 from rest_framework.exceptions import NotAuthenticated
 from rest_framework.views import APIView
 
-from apps.carts.services import get_or_create_cart
+from apps.carts.services import get_cart
 from apps.checkout.serializers import (
     CheckoutInputSerializer,
     CheckoutResultSerializer,
@@ -54,9 +54,10 @@ class CheckoutSummaryView(APIView):
     """
 
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "checkout_summary"
 
     def post(self, request):
-        cart = get_or_create_cart(request)
+        cart = _cart_or_empty_error(request)
 
         if request.user.is_authenticated:
             serializer = CheckoutInputSerializer(data=request.data)
@@ -97,7 +98,7 @@ class CheckoutCreateView(IdempotentRequestMixin, APIView):
     throttle_scope = "checkout"
 
     def handle_idempotent_post(self, request, *args, **kwargs):
-        cart = get_or_create_cart(request)
+        cart = _cart_or_empty_error(request)
 
         if request.user.is_authenticated:
             serializer = CheckoutInputSerializer(data=request.data)
@@ -156,3 +157,11 @@ class CheckoutCreateView(IdempotentRequestMixin, APIView):
 
             body["access_token"] = issue_access_token(order)
         return success_response(body, message="Order created.", status=201)
+
+
+def _cart_or_empty_error(request):
+    """The request's cart. Checkout never creates one: without a cart there is nothing to buy."""
+    cart = get_cart(request)
+    if cart is None:
+        raise ApplicationError(ErrorCodes.CART_EMPTY, "Your cart is empty.")
+    return cart

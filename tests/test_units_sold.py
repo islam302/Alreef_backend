@@ -2,7 +2,8 @@
 Jars sold per product: the real number for the shop in the dashboard, and a
 public «اتباع منه N علبة» on the storefront once it reaches the shop's
 threshold (SiteSettings.sold_count_min). Cancelled, returned and refunded
-orders sold nothing.
+orders sold nothing, and neither did a pending one (anybody can place one as a
+guest without paying).
 """
 
 from decimal import Decimal
@@ -17,7 +18,7 @@ pytestmark = pytest.mark.django_db
 _seq = iter(range(1, 10_000))
 
 
-def _order(user, product, variant, quantity, status=OrderStatus.PENDING):
+def _order(user, product, variant, quantity, status=OrderStatus.CONFIRMED):
     n = next(_seq)
     order = Order.objects.create(
         user=user, order_number=f"ORD-T-{n:05d}", status=status,
@@ -45,7 +46,8 @@ def sold(user, product_with_variant_and_stock):
     _order(user, product, variant, 3)
     _order(user, product, variant, 2, OrderStatus.DELIVERED)
     _order(user, product, variant, 4, OrderStatus.CONFIRMED)
-    for status in (OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.REFUNDED):
+    # Pending (unpaid / unconfirmed), cancelled, returned and refunded sold nothing.
+    for status in (OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.REFUNDED):
         _order(user, product, variant, 50, status)
     return product  # 3 + 2 + 4 = 9 jars sold
 

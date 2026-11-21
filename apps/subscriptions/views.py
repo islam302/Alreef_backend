@@ -29,6 +29,15 @@ class SubscriptionListView(ListAPIView):
 @extend_schema(tags=["Subscriptions"], request=SubscriptionCreateSerializer, responses=envelope(SubscriptionSerializer, name="SubscriptionCreate"))
 class SubscriptionCreateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "order_action"
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        from django.conf import settings
+        from django.http import Http404
+
+        if not getattr(settings, "SUBSCRIPTIONS_ENABLED", False):
+            raise Http404()
 
     @transaction.atomic
     def post(self, request):
@@ -80,6 +89,7 @@ def _get_subscription(request, pk):
 )
 class SubscriptionPauseView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "order_action"
 
     def post(self, request, pk):
         subscription = services.pause_subscription(_get_subscription(request, pk))
@@ -93,6 +103,7 @@ class SubscriptionPauseView(APIView):
 )
 class SubscriptionResumeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "order_action"
 
     def post(self, request, pk):
         subscription = services.resume_subscription(_get_subscription(request, pk))
@@ -106,6 +117,7 @@ class SubscriptionResumeView(APIView):
 )
 class SubscriptionCancelView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "order_action"
 
     def post(self, request, pk):
         subscription = services.cancel_subscription(_get_subscription(request, pk))

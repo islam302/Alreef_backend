@@ -65,6 +65,20 @@ def _check_per_user_limit(coupon: Coupon, user, phone: str = ""):
         raise ApplicationError(ErrorCodes.COUPON_USAGE_LIMIT_REACHED, "You have already used this coupon the maximum number of times.")
 
 
+def _check_first_order_only(coupon: Coupon, user, phone: str = ""):
+    """
+    A welcome coupon is for a person's first order. Checked again at checkout
+    against the phone the order goes to, so a second account — or a guest
+    order on the same number — cannot spend a second welcome discount.
+    """
+    from apps.coupons.welcome import CODE_PREFIX, has_had_first_order
+
+    if not coupon.code.upper().startswith(CODE_PREFIX):
+        return
+    if has_had_first_order(user, phone):
+        raise ApplicationError(ErrorCodes.COUPON_USAGE_LIMIT_REACHED, "The welcome offer is for a first order only.")
+
+
 def _applicable_items(coupon: Coupon, items):
     """items: iterable of objects with `.variant.product` and `.line_total`."""
     if not coupon.is_scoped:
@@ -84,6 +98,7 @@ def validate_coupon_for_cart(*, code: str, cart, user=None, phone: str = "") -> 
     coupon = get_valid_coupon(code)
     check_owner(coupon, user)
     _check_per_user_limit(coupon, user, phone)
+    _check_first_order_only(coupon, user, phone)
 
     from apps.carts.services import get_cart_subtotal
 

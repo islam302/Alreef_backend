@@ -261,3 +261,61 @@ def test_personal_coupons_stay_out_of_the_dashboard_list(user, staff_client):
     personal = admin.get("/api/v1/admin-api/coupons/?personal=true").json()["data"]
     rows = personal["results"] if isinstance(personal, dict) else personal
     assert len(rows) == 1 and rows[0]["owner_email"] == user.email
+
+
+# ---------- One welcome offer per PERSON, not per account ---------------------
+
+
+def _order_with_welcome(user, address, variant, method_id):
+    client = _client_for(user)
+    code = client.post(CLAIM_URL, {"token": _issue()["token"]}, format="json").json()["data"]["code"]
+    client.post(CART_ITEMS_URL, {"variant_id": variant.id, "quantity": 1}, format="json")
+    response = client.post(
+        CHECKOUT_URL,
+        {"address_id": address.id, "shipping_method_id": method_id, "payment_method": "cod", "coupon_code": code},
+        format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
+    )
+    assert response.status_code == 201, response.content
+    return response
+
+
+def test_one_token_mints_one_coupon_whichever_account_claims_it(user, other_user):
+    token = _issue()["token"]
+    assert _client_for(user).post(CLAIM_URL, {"token": token}, format="json").status_code == 200
+    second = _client_for(other_user).post(CLAIM_URL, {"token": token}, format="json")
+    assert second.status_code >= 400
+    assert second.json()["errors"]["code"] == ErrorCodes.WELCOME_OFFER_NOT_ELIGIBLE
+
+
+def test_a_new_account_with_the_same_phone_cannot_claim(user, other_user, address, governorate,
+                                                        product_with_variant_and_stock, shipping_setup):
+    from apps.users.models import Address
+
+    _order_with_welcome(user, address, product_with_variant_and_stock["variant"], shipping_setup["method"].id)
+    Address.objects.create(user=other_user, full_name="Same Person", phone=address.phone,
+                           governorate=governorate, street="1", building="1", is_default=True)
+    response = _client_for(other_user).post(CLAIM_URL, {"token": _issue()["token"]}, format="json")
+    assert response.json()["errors"]["code"] == ErrorCodes.WELCOME_OFFER_NOT_ELIGIBLE
+
+
+def test_a_second_account_cannot_spend_a_welcome_coupon_on_the_same_phone(user, other_user, address, governorate,
+                                                                         product_with_variant_and_stock, shipping_setup):
+    from apps.users.models import Address
+
+    variant = product_with_variant_and_stock["variant"]
+    # The second account claims first (no address yet, so nothing links it)…
+    client = _client_for(other_user)
+    code = client.post(CLAIM_URL, {"token": _issue()["token"]}, format="json").json()["data"]["code"]
+    # …then the first account orders with its own welcome coupon…
+    _order_with_welcome(user, address, variant, shipping_setup["method"].id)
+    # …and the second tries to ship to the same phone.
+    same = Address.objects.create(user=other_user, full_name="Same Person", phone=address.phone,
+                                  governorate=governorate, street="1", building="1", is_default=True)
+    client.post(CART_ITEMS_URL, {"variant_id": variant.id, "quantity": 1}, format="json")
+    response = client.post(
+        CHECKOUT_URL,
+        {"address_id": same.id, "shipping_method_id": shipping_setup["method"].id, "payment_method": "cod", "coupon_code": code},
+        format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
+    )
+    assert response.status_code == 409, response.content
+    assert response.json()["errors"]["code"] == ErrorCodes.COUPON_USAGE_LIMIT_REACHED

@@ -11,19 +11,62 @@ import logging
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 
 from apps.core.error_codes import ApplicationError, ErrorCodes
 
 logger = logging.getLogger(__name__)
 
 
-def ask(question, history):
+def _count(key, timeout):
+    if cache.add(key, 1, timeout=timeout):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.add(key, 1, timeout=timeout)
+        return 1
+
+
+def _spend_budget(client: str) -> None:
+    """Daily caps: per visitor, and for the whole shop (apps settings CHATBOT_*)."""
+    import hashlib
+
+    from django.utils import timezone
+
+    day = timezone.localdate().isoformat()
+    who = hashlib.sha256((client or "-").encode()).hexdigest()[:24]
+    if _count(f"chat:day:{day}:client:{who}", 86400) > settings.CHATBOT_DAILY_PER_CLIENT:
+        raise ApplicationError(ErrorCodes.THROTTLED, "You have reached today's limit for the assistant. Contact us on WhatsApp.")
+    if _count(f"chat:day:{day}:total", 86400) > settings.CHATBOT_DAILY_TOTAL:
+        logger.warning("Chat assistant daily budget reached")
+        raise _unavailable()
+
+
+def ask(question, history, client: str = ""):
     """Forward one question with its recent history → the assistant's answer."""
     from apps.content.models import SiteSettings
 
     if not settings.CHATBOT_API_KEY or not SiteSettings.load().chatbot_enabled:
         raise ApplicationError(ErrorCodes.CHAT_DISABLED, "The chat assistant is not enabled.")
 
+    _spend_budget(client)
+
+    # At most CHATBOT_MAX_IN_FLIGHT questions waiting on the provider at once,
+    # so a slow upstream cannot hold every API worker.
+    in_flight = _count("chat:in-flight", settings.CHATBOT_TIMEOUT_SECONDS + 10)
+    try:
+        if in_flight > settings.CHATBOT_MAX_IN_FLIGHT:
+            raise _unavailable()
+        return _forward(question, history)
+    finally:
+        try:
+            cache.decr("chat:in-flight")
+        except ValueError:
+            pass
+
+
+def _forward(question, history):
     try:
         response = requests.post(
             settings.CHATBOT_API_URL,

@@ -49,6 +49,7 @@ class OrderDetailView(RetrieveAPIView):
 @extend_schema(tags=["Orders"], request=OrderCancelSerializer, responses=envelope(OrderDetailSerializer, name="OrderCancel"))
 class OrderCancelView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "order_action"
 
     def post(self, request, order_number):
         order = Order.objects.filter(order_number=order_number, user=request.user).first()
@@ -57,16 +58,29 @@ class OrderCancelView(APIView):
         serializer = OrderCancelSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        from django.db import transaction
+
+        from apps.payments.models import Payment
         from apps.payments.services import assert_customer_may_cancel
 
+        # Asked once outside any lock (it may call a gateway)…
         assert_customer_may_cancel(order)
-        order = services.cancel_order(order, reason=serializer.validated_data["reason"], cancelled_by=request.user)
+        # …and again under the same locks staff settlement takes, in the same
+        # order (the order's payments, then the order). Without this a payment
+        # confirmed between the check and the cancel let the customer cancel a
+        # paid order, and the two requests could deadlock into a 500.
+        with transaction.atomic():
+            list(Payment.objects.select_for_update().filter(order=order).order_by("pk"))
+            order = Order.objects.select_for_update().get(pk=order.pk)
+            assert_customer_may_cancel(order)
+            order = services.cancel_order(order, reason=serializer.validated_data["reason"], cancelled_by=request.user)
         return success_response(OrderDetailSerializer(order).data, message="Order cancelled.")
 
 
 @extend_schema(tags=["Returns"], request=ReturnRequestCreateSerializer, responses=envelope(ReturnRequestSerializer, name="ReturnRequestCreate"))
 class ReturnRequestCreateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "order_action"
 
     def post(self, request, order_number):
         order = Order.objects.filter(order_number=order_number, user=request.user).first()
@@ -130,7 +144,7 @@ class GuestOrderLookupView(APIView):
             by_token = True
         else:
             try:
-                order = guest.order_for_number_and_phone(data["order_number"], data["phone"])
+                order = guest.order_for_number_and_phone(data["order_number"], data["phone"], client=guest.client_id(request))
             except guest.LookupLocked:
                 raise ApplicationError(
                     ErrorCodes.THROTTLED,

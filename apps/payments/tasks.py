@@ -148,6 +148,59 @@ def expire_stale_payments_task():
 EXPIRED_TRANSFER_CANCEL_REASON = "اتلغى تلقائياً: الدفع ماوصلش في المدة"
 
 
+#: Used when a transfer's own metadata carries no window.
+DEFAULT_TRANSFER_WINDOW_HOURS = 24
+
+
+@shared_task
+def release_unpaid_transfer_orders_task():
+    """
+    Let go of InstaPay / Vodafone Cash orders (and COD orders waiting for their
+    deposit) whose transfer did not arrive within the window the customer was
+    shown (`confirm_window_hours`, 24 by default).
+
+    Until now these waited GIVE_UP_AFTER (14 days) and held their jars the
+    whole time, so a script placing guest transfer orders with made-up numbers
+    could take a product off sale. The order is cancelled through the same path
+    as an expired transfer (stock and coupon use come back); a transfer that
+    turns up later can still be recorded, and is flagged for a refund.
+    """
+    from datetime import timedelta as _td
+
+    from django.db import transaction
+    from django.utils import timezone
+
+    from apps.payments.models import Payment, PaymentStatus
+    from apps.payments.services import LATE_RECEIPT_ROUTES, mark_payment_expired
+
+    now = timezone.now()
+    candidates = Payment.objects.filter(
+        provider__in=LATE_RECEIPT_ROUTES,
+        status__in=[PaymentStatus.PENDING, PaymentStatus.REQUIRES_ACTION],
+        created_at__lt=now - _td(hours=1),
+    ).select_related("order")
+
+    released = 0
+    for payment in candidates.iterator():
+        try:
+            hours = int((payment.metadata or {}).get("confirm_window_hours") or DEFAULT_TRANSFER_WINDOW_HOURS)
+        except (TypeError, ValueError):
+            hours = DEFAULT_TRANSFER_WINDOW_HOURS
+        if payment.created_at > now - _td(hours=max(hours, 1)):
+            continue
+        try:
+            with transaction.atomic():
+                mark_payment_expired(payment, reason="الدفع ماوصلش في المدة المحددة.")
+                _cancel_order_of_expired_transfer(payment)
+            released += 1
+        except Exception:
+            logger.exception("Could not release unpaid transfer payment %s", payment.pk)
+
+    if released:
+        logger.info("Released %s unpaid transfer order(s)", released)
+    return released
+
+
 def _cancel_order_of_expired_transfer(payment) -> None:
     """
     Let go of the order an expired transfer or deposit was paying for.

@@ -12,6 +12,7 @@ from rest_framework_simplejwt.views import TokenRefreshView as BaseTokenRefreshV
 from apps.core.error_codes import ApplicationError, ErrorCodes
 from apps.core.frontend_links import frontend_url
 from apps.core.permissions import IsOwner
+from apps.core.mail_guard import may_email
 from apps.core.response import success_response
 from apps.core.schema import envelope
 from apps.notifications.tasks import send_email_task, send_sms_task
@@ -48,14 +49,13 @@ class RegisterView(APIView):
 
         token = services.issue_email_verification_token(user)
         verify_url = frontend_url("/verify-email", token=token)
-        send_email_task.delay(
-            to=user.email, subject=_("Verify your email"), template_name="verify_email",
-            context={"verify_url": verify_url, "first_name": user.first_name}, event="email_verification", user_id=user.id,
-        )
-        send_email_task.delay(
-            to=user.email, subject=_("Welcome!"), template_name="welcome",
-            context={"first_name": user.first_name}, event="registration", user_id=user.id,
-        )
+        if may_email(user.email, "verify"):
+            send_email_task.delay(
+                to=user.email, subject=_("Verify your email"), template_name="verify_email",
+                context={"verify_url": verify_url, "first_name": user.first_name}, event="email_verification", user_id=user.id,
+            )
+        # The welcome email waits for the verified address (EmailVerifyConfirmView):
+        # sign-up with a stranger's address now sends them one email, not two.
         return success_response(UserSerializer(user).data, message="Account created. Please verify your email.", status=201)
 
 
@@ -178,6 +178,10 @@ class PasswordResetRequestView(APIView):
         # phone taken" — and the "auth" throttle still caps guessing.
         if not user:
             raise ApplicationError(ErrorCodes.AUTH_EMAIL_NOT_FOUND, "No account uses this email.")
+        # One reset email per address every two minutes, five a day; past that
+        # the answer is the same but nothing is sent (apps.core.mail_guard).
+        if not may_email(user.email, "reset"):
+            return success_response(message="A reset link has been sent.")
         token = services.issue_password_reset_token(user)
         # The host comes from FRONTEND_URL, never from the request body.
         # Honouring a caller-supplied URL here would let anyone have us
@@ -216,6 +220,8 @@ class EmailVerifyRequestView(APIView):
     def post(self, request):
         if request.user.email_verified:
             return success_response(message="Email already verified.")
+        if not may_email(request.user.email, "verify"):
+            return success_response(message="Verification email sent.")
         token = services.issue_email_verification_token(request.user)
         verify_url = frontend_url("/verify-email", token=token)
         send_email_task.delay(
@@ -237,7 +243,12 @@ class EmailVerifyConfirmView(APIView):
         token = request.data.get("token") or request.query_params.get("token")
         serializer = EmailVerifyConfirmSerializer(data={"token": token})
         serializer.is_valid(raise_exception=True)
-        services.confirm_email_verification_token(serializer.validated_data["token"])
+        user = services.confirm_email_verification_token(serializer.validated_data["token"])
+        if user is not None and may_email(user.email, "welcome", gap=60, per_day=1):
+            send_email_task.delay(
+                to=user.email, subject=_("Welcome!"), template_name="welcome",
+                context={"first_name": user.first_name}, event="registration", user_id=user.id,
+            )
         return success_response(message="Email verified.")
 
 

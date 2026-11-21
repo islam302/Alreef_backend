@@ -31,6 +31,9 @@ class Coupon(BaseModel):
     brands = models.ManyToManyField("brands.Brand", blank=True, related_name="coupons")
 
     is_active = models.BooleanField(default=True)
+    # The welcome-offer token this coupon was minted from (its random nonce):
+    # one token, one coupon, whichever account presents it.
+    welcome_nonce = models.CharField(max_length=32, blank=True, db_index=True)
 
     # A personal coupon: only this account can apply it, in the cart or at
     # checkout. The welcome offer (apps.coupons.welcome) issues these. CASCADE,

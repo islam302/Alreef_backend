@@ -120,10 +120,14 @@ def _track_recently_viewed(request, product):
     from apps.catalog.models import RecentlyViewed
 
     try:
-        if not request.session.session_key:
-            request.session.save()
         user = request.user if request.user.is_authenticated else None
         session_key = None if user else request.session.session_key
+        # A visitor with no session yet is not given one here: a product page
+        # read must not write (a cookie-less loop used to add a session and a
+        # row per request). Their history starts once something else — the
+        # first cart item — has opened a session.
+        if user is None and not session_key:
+            return
         with transaction.atomic():
             RecentlyViewed.objects.update_or_create(
                 user=user,

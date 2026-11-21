@@ -155,7 +155,7 @@ class GuestReviewCreateView(APIView):
             order = guest.order_for_token(data["token"])
         else:
             try:
-                order = guest.order_for_number_and_phone(data["order_number"], data["phone"])
+                order = guest.order_for_number_and_phone(data["order_number"], data["phone"], client=guest.client_id(request))
             except guest.LookupLocked:
                 raise ApplicationError(
                     ErrorCodes.THROTTLED, "Too many attempts for this order number. Please try again later.",
@@ -177,6 +177,7 @@ class GuestReviewCreateView(APIView):
 )
 class ReviewVoteHelpfulView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_scope = "review"
 
     def post(self, request, review_id):
         review = Review.objects.filter(pk=review_id, approved=True).first()

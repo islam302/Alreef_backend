@@ -182,3 +182,66 @@ def test_switched_off_in_the_dashboard_refuses_without_calling_the_provider(api_
         r = api_client.post(CHAT, {"question": "عندكم عسل سدر؟", "history": []}, format="json")
     assert r.json()["errors"]["code"] == "CHAT_DISABLED"
     post.assert_not_called()
+
+
+# ---------- Cost and capacity caps (BugHunter review) -------------------------
+
+
+@pytest.fixture
+def _chat_on(settings):
+    from django.core.cache import cache
+
+    from apps.content.models import SiteSettings
+
+    settings.CHATBOT_API_KEY = "test-key"
+    s = SiteSettings.load()
+    s.chatbot_enabled = True
+    s.save()
+    cache.clear()
+    yield settings
+    cache.clear()
+
+
+def _answer(monkeypatch):
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"answer": "أهلا"}
+
+    monkeypatch.setattr("apps.chatbot.services.requests.post", lambda *a, **k: R())
+
+
+def test_a_long_history_list_is_refused(api_client, _chat_on, monkeypatch):
+    _answer(monkeypatch)
+    history = [{"role": "user", "content": "x"}] * 50
+    response = api_client.post("/api/v1/chat/", {"question": "سؤال", "history": history}, format="json")
+    assert response.status_code == 400
+
+
+def test_a_too_long_question_is_refused(api_client, _chat_on, monkeypatch):
+    _answer(monkeypatch)
+    response = api_client.post("/api/v1/chat/", {"question": "س" * 1001}, format="json")
+    assert response.status_code == 400
+
+
+def test_one_visitor_has_a_daily_cap(api_client, _chat_on, monkeypatch):
+    _answer(monkeypatch)
+    _chat_on.CHATBOT_DAILY_PER_CLIENT = 2
+    codes = [api_client.post("/api/v1/chat/", {"question": "سؤال"}, format="json").status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
+def test_the_shop_has_a_daily_budget(api_client, _chat_on, monkeypatch):
+    _answer(monkeypatch)
+    _chat_on.CHATBOT_DAILY_TOTAL = 1
+    codes = [api_client.post("/api/v1/chat/", {"question": "سؤال"}, format="json").status_code for _ in range(2)]
+    assert codes == [200, 503]
+
+
+def test_too_many_waiting_questions_are_turned_away(api_client, _chat_on, monkeypatch):
+    from django.core.cache import cache
+
+    _answer(monkeypatch)
+    cache.set("chat:in-flight", _chat_on.CHATBOT_MAX_IN_FLIGHT, 60)
+    assert api_client.post("/api/v1/chat/", {"question": "سؤال"}, format="json").status_code == 503

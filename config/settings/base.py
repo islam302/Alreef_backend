@@ -81,6 +81,7 @@ SITE_ID = 1
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.middleware.NulByteGuardMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -242,6 +243,13 @@ REST_FRAMEWORK = {
         # never be reachable at the generic 300/min authenticated rate.
         "gift_card": "10/min",
         "coupon": "20/min",
+        # Adding, changing and removing cart lines. A shopper adjusts a few
+        # quantities; a script creating carts does not get the generic rate.
+        "cart": "60/min",
+        # The checkout page re-prices as the address or coupon changes.
+        "checkout_summary": "60/min",
+        # Cancelling an order and asking for a return: a handful per customer.
+        "order_action": "10/min",
         # Guest order lookup: anonymous, and the phone is the secret being
         # guessed. A customer checks their order a few times, not dozens.
         "order_lookup": "10/min",
@@ -397,6 +405,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.payments.tasks.release_unpaid_orders_task",
         "schedule": 3600.0,  # hourly
     },
+    "release-unpaid-transfer-orders": {
+        # InstaPay / Vodafone Cash / COD-deposit orders whose transfer did not
+        # arrive in the window shown to the customer give their stock back.
+        "task": "apps.payments.tasks.release_unpaid_transfer_orders_task",
+        "schedule": 1800.0,  # every half hour
+    },
     "expire-stale-payments": {
         # Closes out abandoned checkouts so the dashboard's "needs chasing"
         # filter shows cases that need chasing rather than months of them.
@@ -518,7 +532,15 @@ ORDER_ALERT_EMAILS = config("ORDER_ALERT_EMAILS", default="", cast=Csv())
 
 CHATBOT_API_URL = config("CHATBOT_API_URL", default="https://chatbot-api.zaychain.com/api/v1/chat/")
 CHATBOT_API_KEY = config("CHATBOT_API_KEY", default="")
-CHATBOT_TIMEOUT_SECONDS = config("CHATBOT_TIMEOUT_SECONDS", default=30, cast=int)
+CHATBOT_TIMEOUT_SECONDS = config("CHATBOT_TIMEOUT_SECONDS", default=20, cast=int)
+# Every chat message is a paid call. Caps on top of the per-minute throttle:
+# questions per visitor per day, questions for the whole shop per day (a
+# budget no script can exceed, however many IPs it has), and how many can be
+# waiting on the provider at once — a slow upstream must never hold every
+# API worker and stall checkout.
+CHATBOT_DAILY_PER_CLIENT = config("CHATBOT_DAILY_PER_CLIENT", default=60, cast=int)
+CHATBOT_DAILY_TOTAL = config("CHATBOT_DAILY_TOTAL", default=1500, cast=int)
+CHATBOT_MAX_IN_FLIGHT = config("CHATBOT_MAX_IN_FLIGHT", default=2, cast=int)
 
 # This API's own public origin. Payment providers call our webhook endpoints
 # out of band, so the URL we register with them must come from configuration
@@ -690,3 +712,8 @@ ANALYTICS_METADATA_MAX_CHARS = config("ANALYTICS_METADATA_MAX_CHARS", default=40
 ANALYTICS_METADATA_MAX_KEYS = config("ANALYTICS_METADATA_MAX_KEYS", default=40, cast=int)
 ANALYTICS_METADATA_MAX_DEPTH = config("ANALYTICS_METADATA_MAX_DEPTH", default=3, cast=int)
 EXPIRATION_ALERT_DAYS = [7, 14, 30]
+
+# Recurring subscriptions are not offered on the storefront yet, and their
+# order path skips checkout's totals (no COD deposit or fee). Off until the
+# feature is finished: the API refuses new ones and the daily job does nothing.
+SUBSCRIPTIONS_ENABLED = config("SUBSCRIPTIONS_ENABLED", default=False, cast=bool)

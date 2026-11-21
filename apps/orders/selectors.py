@@ -3,15 +3,16 @@ from django.db.models.functions import Coalesce
 
 from apps.orders.models import OrderItem, OrderStatus
 
-# An order that never left, or came back, did not sell anything.
-NOT_SOLD = (OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.REFUNDED)
+# An order that never left, or came back, did not sell anything — and neither
+# did one still pending: an unpaid or unconfirmed order (which anybody can
+# place as a guest) must not move the public «اتباع» number.
+NOT_SOLD = (OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.RETURNED, OrderStatus.REFUNDED)
 
 
 def units_sold_subquery(product_ref="pk"):
     """
     Jars of a product sold: the quantities on its order lines, across every
-    order except the cancelled, returned and refunded ones. A pending order
-    counts: it is a customer who bought, waiting to be confirmed.
+    confirmed order and later — not pending, cancelled, returned or refunded.
 
     A correlated subquery rather than a join + Sum, so it can sit next to
     other annotations (counts over variants) without multiplying them.

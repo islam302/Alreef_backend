@@ -42,12 +42,29 @@ TOKEN_MAX_AGE = timedelta(days=180)
 # Wrong phones allowed against one order number before it stops answering, for
 # an hour. Per order number, on top of the per-IP throttle on the view, because
 # an attacker with many addresses is exactly who the IP limit does not stop.
+#
+# Counted per order number AND client: one stranger typing wrong numbers used
+# to lock the real customer out for an hour. Now that stranger only locks
+# themselves; the order number as a whole stops answering only after many
+# more misses from many clients (a distributed guess).
 LOOKUP_FAILURES_ALLOWED = 10
+LOOKUP_FAILURES_ALLOWED_ALL_CLIENTS = 100
 LOOKUP_LOCK_SECONDS = 60 * 60
 
 # Compared against when the order number does not exist, so a miss costs the
 # same as a wrong phone and the timing says nothing about which it was.
 _NO_SUCH_PHONE = "+000000000000"
+
+
+def client_id(request) -> str:
+    """The caller's IP as the throttles see it (NUM_PROXIES-aware)."""
+    return _ident(request)
+
+
+def _ident(request) -> str:
+    from rest_framework.throttling import BaseThrottle
+
+    return BaseThrottle().get_ident(request)
 
 
 class LookupLocked(Exception):
@@ -90,7 +107,15 @@ def _failure_key(order_number: str) -> str:
     return f"guest-order-lookup-failures:{order_number}"
 
 
-def order_for_number_and_phone(order_number: str, phone: str):
+def _bump(key):
+    if cache.add(key, 1, timeout=LOOKUP_LOCK_SECONDS) is False:
+        try:
+            cache.incr(key)
+        except ValueError:  # Expired between add and incr.
+            cache.set(key, 1, timeout=LOOKUP_LOCK_SECONDS)
+
+
+def order_for_number_and_phone(order_number: str, phone: str, client: str = ""):
     """
     The guest order with this number, if `phone` is the one it was placed with.
 
@@ -102,7 +127,8 @@ def order_for_number_and_phone(order_number: str, phone: str):
 
     number = str(order_number or "").strip().upper()[:30]
     key = _failure_key(number)
-    if cache.get(key, 0) >= LOOKUP_FAILURES_ALLOWED:
+    client_key = f"{key}:{client or '-'}"
+    if cache.get(client_key, 0) >= LOOKUP_FAILURES_ALLOWED or cache.get(key, 0) >= LOOKUP_FAILURES_ALLOWED_ALL_CLIENTS:
         raise LookupLocked()
 
     order = Order.objects.filter(order_number=number, user__isnull=True).first() if number else None
@@ -113,11 +139,8 @@ def order_for_number_and_phone(order_number: str, phone: str):
     if order is not None and supplied and matches:
         return order
 
-    if cache.add(key, 1, timeout=LOOKUP_LOCK_SECONDS) is False:
-        try:
-            cache.incr(key)
-        except ValueError:  # Expired between add and incr.
-            cache.set(key, 1, timeout=LOOKUP_LOCK_SECONDS)
+    _bump(client_key)
+    _bump(key)
     return None
 
 

@@ -175,3 +175,44 @@ def test_a_late_success_after_the_auto_cancel_is_kept_and_flagged(
     payment.refresh_from_db()
     assert payment.status == PaymentStatus.CAPTURED
     assert payment.metadata.get("needs_refund") is True
+
+
+# ---------- Transfer orders let go after the window the customer was shown ----
+
+
+def test_an_unpaid_transfer_order_is_cancelled_after_its_window(gateway_payment, product_with_variant_and_stock):
+    from apps.payments.tasks import release_unpaid_transfer_orders_task
+
+    payment = gateway_payment(provider="instapay", method="instapay", status=PaymentStatus.REQUIRES_ACTION)
+    Order.objects.filter(pk=payment.order_id).update(status=OrderStatus.PENDING)
+    _age(payment, 25)
+
+    assert release_unpaid_transfer_orders_task() == 1
+
+    payment.refresh_from_db()
+    payment.order.refresh_from_db()
+    assert payment.status == PaymentStatus.EXPIRED
+    assert payment.order.status == OrderStatus.CANCELLED
+
+
+def test_a_transfer_order_inside_its_window_is_left_alone(gateway_payment):
+    from apps.payments.tasks import release_unpaid_transfer_orders_task
+
+    payment = gateway_payment(provider="vodafone_cash", method="vodafone_cash", status=PaymentStatus.REQUIRES_ACTION)
+    Order.objects.filter(pk=payment.order_id).update(status=OrderStatus.PENDING)
+    _age(payment, 5)
+
+    assert release_unpaid_transfer_orders_task() == 0
+    payment.order.refresh_from_db()
+    assert payment.order.status == OrderStatus.PENDING
+
+
+def test_a_received_transfer_is_never_released(gateway_payment):
+    from apps.payments.tasks import release_unpaid_transfer_orders_task
+
+    payment = gateway_payment(provider="instapay", method="instapay", status=PaymentStatus.CAPTURED)
+    _age(payment, 72)
+
+    assert release_unpaid_transfer_orders_task() == 0
+    payment.refresh_from_db()
+    assert payment.status == PaymentStatus.CAPTURED

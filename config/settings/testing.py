@@ -41,3 +41,6 @@ PAYMENT_PROVIDERS = {  # noqa: F405
     **PAYMENT_PROVIDERS,  # noqa: F405
     "COD": {**PAYMENT_PROVIDERS["COD"], "DEPOSIT_AMOUNT": "0"},  # noqa: F405
 }
+
+# The subscription suite exercises the feature itself.
+SUBSCRIPTIONS_ENABLED = True

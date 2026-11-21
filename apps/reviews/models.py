@@ -43,8 +43,18 @@ class Review(BaseModel):
         return f"{self.rating}★ {self.product} by {self.user_id or 'guest'}"
 
 
+def _random_name(filename):
+    """A random file name with the upload's extension: a customer's original
+    name (a WhatsApp timestamp, say) would make the URL guessable."""
+    import os
+    import uuid
+
+    ext = os.path.splitext(filename)[1].lower()[:8]
+    return f"{uuid.uuid4().hex}{ext}"
+
+
 def review_image_upload_path(instance, filename):
-    return f"reviews/{instance.review_id}/{filename}"
+    return f"reviews/{instance.review_id}/{_random_name(filename)}"
 
 
 class ReviewImage(BaseModel):
@@ -103,7 +113,7 @@ class ReviewHelpfulVote(BaseModel):
 
 
 def chat_screenshot_upload_path(instance, filename):
-    return f"reviews/screenshots/{filename}"
+    return f"reviews/screenshots/{_random_name(filename)}"
 
 
 class ChatScreenshot(BaseModel):
