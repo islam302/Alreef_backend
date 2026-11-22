@@ -681,7 +681,9 @@ SHIPPING_PROVIDERS = {
     },
 }
 
-EGYPT_VAT_RATE = Decimal(config("EGYPT_VAT_RATE", default="0.14"))
+# The shop charges no VAT on top of its prices (2026-11-23). Set EGYPT_VAT_RATE
+# in the environment to charge it again.
+EGYPT_VAT_RATE = Decimal(config("EGYPT_VAT_RATE", default="0"))
 
 # The OpenAPI schema documents every route, admin ones included — a complete
 # map of the back office, served to anyone who types the URL. It is genuinely

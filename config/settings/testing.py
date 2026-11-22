@@ -44,3 +44,9 @@ PAYMENT_PROVIDERS = {  # noqa: F405
 
 # The subscription suite exercises the feature itself.
 SUBSCRIPTIONS_ENABLED = True
+
+# The tests price VAT at the Egyptian standard rate, whatever the shop's own
+# setting is, so the tax maths stays covered.
+from decimal import Decimal as _Decimal  # noqa: E402
+
+EGYPT_VAT_RATE = _Decimal("0.14")
