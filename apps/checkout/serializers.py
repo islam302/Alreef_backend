@@ -123,6 +123,17 @@ class CheckoutTotalsSerializer(serializers.Serializer):
     #: COD with a deposit: transferred now, and collected by the courier. Null otherwise.
     deposit_amount = serializers.SerializerMethodField()
     due_on_delivery = serializers.SerializerMethodField()
+    #: The chosen delivery option's free-delivery threshold, and what the cart
+    #: `subtotal` (before discounts) still lacks to reach it ("0.00" once
+    #: delivery is free). Both null when that option has no threshold.
+    free_shipping_threshold = serializers.SerializerMethodField()
+    free_shipping_remaining = serializers.SerializerMethodField()
+
+    def get_free_shipping_threshold(self, obj) -> str | None:
+        return _amount(obj.free_shipping_threshold) if obj.free_shipping_threshold is not None else None
+
+    def get_free_shipping_remaining(self, obj) -> str | None:
+        return _amount(obj.free_shipping_remaining) if obj.free_shipping_remaining is not None else None
 
     def get_deposit_amount(self, obj) -> str | None:
         return _amount(obj.deposit) if obj.deposit is not None else None

@@ -23,6 +23,7 @@ class CartDetailView(APIView):
         cart = services.get_cart(request)
         if cart is None:
             return success_response(services.empty_cart_payload())
+        services.refresh_cart_prices(cart)
         return success_response(CartSerializer(cart).data)
 
     def delete(self, request):

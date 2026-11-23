@@ -53,7 +53,23 @@ class SiteSettingsSerializer(serializers.ModelSerializer):
             "announcement_enabled", "announcement_text_ar", "announcement_url",
             "chatbot_enabled",
             "meta_title_ar", "meta_description_ar", "updated_at",
+            "free_shipping_threshold",
         ]
+
+    free_shipping_threshold = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.DecimalField(max_digits=10, decimal_places=2, allow_null=True))
+    def get_free_shipping_threshold(self, obj) -> str | None:
+        """
+        "1000.00" when every delivery option in every governorate turns free
+        at that order subtotal (before discounts); null otherwise. Read from
+        the shipping rates on every request, so it is never stale.
+        """
+        from apps.core.money import quantize_money
+        from apps.shipping.services import uniform_free_shipping_threshold
+
+        threshold = uniform_free_shipping_threshold()
+        return None if threshold is None else str(quantize_money(threshold).amount)
 
 
 class SiteBundleSerializer(serializers.Serializer):

@@ -39,6 +39,12 @@ class CheckoutTotals:
     #: the courier then collects. Both None otherwise.
     deposit: Money | None = None
     due_on_delivery: Money | None = None
+    #: The chosen rate's free-delivery threshold (None when it has none), and
+    #: how much more cart `subtotal` — the gross figure, before discounts,
+    #: which is what the shipping service compares — it would take to reach
+    #: it. Zero once shipping is free for this order by any route.
+    free_shipping_threshold: Money | None = None
+    free_shipping_remaining: Money | None = None
     #: cart item pk -> (its share of the order's discounts, the VAT charged on
     #: what is left). Stored on the OrderItem, so a return refunds what that
     #: line was actually paid.
@@ -208,12 +214,21 @@ def calculate_totals(
     tax_total = quantize_money(tax_total)
 
     shipping_total = _zero(currency)
+    free_shipping_threshold = free_shipping_remaining = None
     # `is not None`, not truthiness: id 0 used to skip the quote entirely and
     # ship for free (and skip the COD delivery-option check below). The
     # serializers require >= 1; this keeps a 0 from any other caller priced.
     if shipping_method_id is not None:
         quote = get_quote_for_method(governorate=address.governorate, method_id=shipping_method_id, subtotal=subtotal)
         shipping_total = _zero(currency) if promo_free_shipping else quantize_money(quote.price)
+        # Read off the same rate and the same `subtotal` the quote was priced
+        # with, so "X away from free delivery" can never disagree with it.
+        if quote.rate.free_shipping_threshold:
+            free_shipping_threshold = quantize_money(quote.rate.free_shipping_threshold)
+            if promo_free_shipping or quote.is_free:
+                free_shipping_remaining = _zero(currency)
+            else:
+                free_shipping_remaining = quantize_money(max(free_shipping_threshold - subtotal, _zero(currency)))
 
     # Every method is checked for availability, not just COD: a method whose
     # gateway is switched off or half-configured must fail here, while the
@@ -271,6 +286,7 @@ def calculate_totals(
         tax_total=tax_total, shipping_total=shipping_total, cod_fee=cod_fee, grand_total=grand_total,
         applied_promotions=applied_promotions, free_shipping=promo_free_shipping,
         deposit=deposit, due_on_delivery=due_on_delivery, lines=lines,
+        free_shipping_threshold=free_shipping_threshold, free_shipping_remaining=free_shipping_remaining,
     )
 
 

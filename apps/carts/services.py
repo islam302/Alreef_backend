@@ -147,6 +147,24 @@ def merge_guest_cart_into_user(*, guest_cart: Cart, user) -> Cart:
     return user_cart
 
 
+def refresh_cart_prices(cart: Cart) -> None:
+    """
+    Re-price every line at today's variant price, as checkout does
+    (apps.checkout.services._refresh_cart_lines). Without it the cart shows the
+    price an item was added at, so a cart that reads "free delivery" can lose it
+    at checkout once a price has moved. Lines that can no longer be bought are
+    left alone: checkout reports those.
+    """
+    stale = [
+        item for item in cart.items.select_related("variant")
+        if item.variant.is_active and item.unit_price_snapshot != item.variant.price
+    ]
+    for item in stale:
+        item.unit_price_snapshot = item.variant.price
+    if stale:
+        CartItem.objects.bulk_update(stale, ["unit_price_snapshot"])
+
+
 def get_cart_subtotal(cart: Cart):
     from djmoney.money import Money
 

@@ -52,6 +52,38 @@ def get_quote_for_method(*, governorate, method_id, subtotal: Money, weight_kg: 
     raise ApplicationError(ErrorCodes.SHIPPING_METHOD_NOT_FOUND, "Selected shipping method is not available for this address.")
 
 
+def uniform_free_shipping_threshold() -> Money | None:
+    """
+    The free-delivery threshold the storefront may advertise, or None.
+
+    Only a promise that holds for every order everywhere is returned: every
+    rate a customer can be quoted (active rate, on an active method, in an
+    active zone that holds at least one active governorate) must carry the
+    same non-zero threshold in the same currency. One rate without a
+    threshold, or with a different one, and there is nothing to advertise.
+    Rates of type FREE are skipped: they never charge, so they cannot break
+    the promise. A threshold of 0 is no threshold — `_price_for_rate` ignores
+    a falsy one — so it is not advertised either.
+
+    One query; at most two distinct rows are read.
+    """
+    rows = list(
+        ShippingRate.objects.filter(
+            is_active=True, method__is_active=True, zone__is_active=True, zone__governorates__is_active=True,
+        )
+        .exclude(calculation_type=RateCalculationType.FREE)
+        .order_by()
+        .values_list("free_shipping_threshold", "free_shipping_threshold_currency")
+        .distinct()[:2]
+    )
+    if len(rows) != 1:
+        return None
+    amount, currency = rows[0]
+    if amount is None or amount <= 0 or not currency:
+        return None
+    return Money(amount, currency)
+
+
 def _price_for_rate(rate: ShippingRate, *, subtotal: Money, weight_kg: Decimal | None) -> Money:
     currency = rate.base_price_currency
 

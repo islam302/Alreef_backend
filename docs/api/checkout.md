@@ -48,7 +48,9 @@ Response (`CheckoutTotalsSerializer`), all money fields as decimal strings:
     "cod_fee": "15.00",
     "grand_total": "870.00",
     "currency": "EGP",
-    "free_shipping": false
+    "free_shipping": false,
+    "free_shipping_threshold": "1000.00",
+    "free_shipping_remaining": "100.00"
   },
   "errors": null
 }
@@ -63,6 +65,8 @@ Totals breakdown (`apps/checkout/services.py:calculate_totals`):
 6. `shipping_total` = quote from `apps.shipping.services.get_quote_for_method` for the chosen method + address governorate, unless `free_shipping` is true (then 0)
 7. `cod_fee` = flat `COD_FEE_AMOUNT` (default 15.00 EGP) only when `payment_method=cod`; raises if COD is disabled server-side
 8. `grand_total = discounted_subtotal + tax_total + shipping_total + cod_fee`
+
+`free_shipping_threshold` is the chosen rate's threshold (`null` when it has none). The rate turns free when the **gross `subtotal`** (step 1, before coupon/promotion discounts, VAT and the COD fee) is `>=` it. `free_shipping_remaining = max(threshold − subtotal, 0)`, `"0.00"` once delivery is free by any route (threshold met, `free` rate, free-shipping promotion/coupon); `null` with the threshold. `free_shipping` stays the promotion/coupon flag only. The COD fee is charged even when delivery is free.
 
 Every amount is printed with two decimals (`"0.00"`, never `"0"`), the same shape as the created order.
 

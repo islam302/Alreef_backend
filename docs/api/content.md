@@ -12,6 +12,8 @@ Seed the tables from the storefront's confirmed copy with:
 python manage.py seed_content     # idempotent
 ```
 
+`settings.free_shipping_threshold` (decimal string or `null`) is read live from the shipping rates, not stored on SiteSettings: it is set only when every rate a customer can be quoted (active rate, active method, active zone holding at least one active governorate; `free`-type rates skipped) has the same non-zero threshold. Otherwise `null`, and the storefront must not advertise free delivery. It is compared to the cart subtotal before discounts; see `checkout.md`.
+
 ## Models
 
 | Model | What it holds |
@@ -50,7 +52,8 @@ Identity, phones, branches and social links in one payload — the header, the f
       "logo": null, "og_image": null, "email": "", "support_hours_ar": "",
       "announcement_enabled": false, "announcement_text_ar": "", "announcement_url": "",
       "meta_title_ar": "…", "meta_description_ar": "…",
-      "updated_at": "2026-09-20T06:32:57.895741+03:00"
+      "updated_at": "2026-09-20T06:32:57.895741+03:00",
+      "free_shipping_threshold": "1000.00"
     },
     "phones": [
       { "id": 1, "label": "", "display": "+20 15 54112325", "dial": "201554112325",

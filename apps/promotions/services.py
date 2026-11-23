@@ -5,6 +5,30 @@ from djmoney.money import Money
 from apps.core.money import quantize_money
 from apps.promotions.models import Promotion, PromotionType
 
+# A promotion scoped to the `offers` category covers whatever is on sale, not
+# the products filed under it: "offers" is a price rule (see
+# apps.catalog.filters.OFFERS_SLUG), so a new offer is covered the moment it
+# gets a compare-at price — e.g. «شحن مجاني على العروض».
+OFFERS_SLUG = "offers"
+
+
+def is_on_sale(product) -> bool:
+    """The same rule as `apps.catalog.filters.on_sale_q`, for one product."""
+    compare_at, price = product.compare_at_price, product.price
+    return compare_at is not None and price is not None and price < compare_at
+
+
+def covers_offers(promotion: Promotion) -> bool:
+    """
+    Only free shipping reads `offers` as "anything on sale". A percentage,
+    fixed or buy-X-get-Y promotion scoped to `offers` keeps meaning the
+    products filed under that category, so it can never stack a second
+    discount onto every sale item in the store.
+    """
+    if promotion.promotion_type != PromotionType.FREE_SHIPPING:
+        return False
+    return any(c.slug == OFFERS_SLUG for c in promotion.categories.all())
+
 
 def get_active_promotions():
     now = timezone.now()
@@ -37,6 +61,8 @@ def _scope_ids(promotion: Promotion):
 def _matches_scope(promotion: Promotion, product) -> bool:
     product_ids, category_ids, brand_ids = _scope_ids(promotion)
     if not (product_ids or category_ids or brand_ids):
+        return True
+    if covers_offers(promotion) and is_on_sale(product):
         return True
     return product.pk in product_ids or product.category_id in category_ids or product.brand_id in brand_ids
 

@@ -565,6 +565,10 @@ export interface CheckoutTotals {
   grand_total: string;
   currency: string;
   free_shipping: boolean;
+  /** Chosen rate's free-delivery threshold; null when it has none. */
+  free_shipping_threshold: string | null;
+  /** What `subtotal` (before discounts) still lacks; "0.00" once delivery is free. */
+  free_shipping_remaining: string | null;
 }
 
 /** Response data for POST /api/v1/checkout/ (order creation). */
@@ -1025,6 +1029,8 @@ export interface SiteSettings {
   meta_title_ar: string;
   meta_description_ar: string;
   updated_at: string;
+  /** "1000.00" when every delivery option everywhere is free from that subtotal (before discounts); null otherwise. */
+  free_shipping_threshold: string | null;
 }
 
 export interface ContactPhone {

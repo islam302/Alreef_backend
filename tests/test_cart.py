@@ -180,3 +180,38 @@ def test_cart_lines_come_back_in_the_order_they_were_added(api_client, product_w
     api_client.patch(f"/api/v1/cart/items/{items[0]['id']}/", {"quantity": 2}, format="json")
     items = api_client.get("/api/v1/cart/").json()["data"]["items"]
     assert [i["variant"]["id"] for i in items] == [first.id, second.id]
+
+
+def test_cart_shows_todays_price_after_a_price_change(api_client, product_with_variant_and_stock):
+    """The cart's subtotal is what checkout will charge, so "free delivery" in
+    the cart can't be taken back at checkout after a price moved."""
+    from decimal import Decimal
+
+    from djmoney.money import Money
+
+    variant = product_with_variant_and_stock["variant"]
+    api_client.post(CART_ITEMS_URL, {"variant_id": variant.id, "quantity": 2}, format="json")
+
+    variant.price = Money(Decimal("123.45"), "EGP")
+    variant.save()
+
+    data = api_client.get(CART_URL).json()["data"]
+    assert data["items"][0]["unit_price_snapshot"] == "123.45"
+    assert data["subtotal"] == "246.90"
+
+
+def test_cart_keeps_a_withdrawn_line_for_checkout_to_report(api_client, product_with_variant_and_stock):
+    from decimal import Decimal
+
+    from djmoney.money import Money
+
+    variant = product_with_variant_and_stock["variant"]
+    added = api_client.post(CART_ITEMS_URL, {"variant_id": variant.id, "quantity": 1}, format="json").json()["data"]
+    before = added["items"][0]["unit_price_snapshot"]
+
+    variant.price = Money(Decimal("1.00"), "EGP")
+    variant.is_active = False
+    variant.save()
+
+    data = api_client.get(CART_URL).json()["data"]
+    assert data["items"][0]["unit_price_snapshot"] == before
