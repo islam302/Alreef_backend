@@ -223,11 +223,12 @@ class AdminOrderDetailSerializer(serializers.ModelSerializer):
     allowed_transitions = serializers.SerializerMethodField()
     payments = AdminPaymentSerializer(many=True, read_only=True)
     shipments = serializers.SerializerMethodField()
+    delete_blocker = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
-            "id", "order_number", "status", "allowed_transitions", "currency",
+            "id", "order_number", "status", "allowed_transitions", "delete_blocker", "currency",
             "user", "customer_name", "customer_email", "customer_phone",
             "shipping_address_snapshot", "shipping_method_name", "payment_method",
             "subtotal", "coupon_code", "coupon_discount", "promotion_discount", "loyalty_discount",
@@ -241,6 +242,12 @@ class AdminOrderDetailSerializer(serializers.ModelSerializer):
         # A method field because the shipping serializers are declared further
         # down this module.
         return AdminShipmentSerializer(obj.shipments.all(), many=True).data
+
+    def get_delete_blocker(self, obj) -> str:
+        """Why the order can't be deleted (Arabic), or "" when it can."""
+        from apps.admin_api.services import order_delete_blocker
+
+        return order_delete_blocker(obj)
 
     def get_allowed_transitions(self, obj) -> list:
         from apps.orders.models import ORDER_STATUS_TRANSITIONS

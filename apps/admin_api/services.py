@@ -290,3 +290,75 @@ def set_offer(*, product, variant_prices: list[dict], price=None, compare_at_pri
     product.save(update_fields=["price", "compare_at_price", "updated_at"])
     changed["product"] = [str(product.price.amount), str(product.compare_at_price.amount if product.compare_at_price else "")]
     return changed
+
+
+# --------------------------------------------------------------------------
+# Deleting orders
+# --------------------------------------------------------------------------
+# Orders are the financial record, so only one kind may ever be removed: a
+# cancelled order that never moved money or goods — typically a test order or
+# a customer's duplicate. Everything else stays and is cancelled instead.
+DELETABLE_PAYMENT_STATUSES = {"pending", "requires_action", "failed", "cancelled", "expired"}
+
+
+def order_delete_blocker(order) -> str:
+    """Why `order` may not be deleted, in Arabic for the dashboard; "" when it may."""
+    from apps.inventory.models import StockReservationStatus
+    from apps.orders.models import OrderStatus
+
+    if order.status != OrderStatus.CANCELLED:
+        return "لازم الطلب يكون ملغي الأول"
+    if order.payments.exclude(status__in=DELETABLE_PAYMENT_STATUSES).exists():
+        return "عليه دفع اتحصّل أو استرداد"
+    if order.refunds.exists():
+        return "عليه استرداد"
+    if order.shipments.exists():
+        return "عليه شحنة"
+    if order.return_requests.exists():
+        return "عليه طلب إرجاع"
+    if order.stock_reservations.filter(status=StockReservationStatus.ACTIVE).exists():
+        return "لسه حاجز مخزون"
+    return ""
+
+
+def delete_orders(order_numbers, *, actor, request=None) -> dict:
+    """
+    Delete the deletable orders among `order_numbers`, each in its own
+    transaction, and leave an audit entry with what was removed. Returns
+    {"deleted": [numbers], "refused": [{"order_number", "reason"}]}.
+    """
+    from apps.audit.models import AuditAction
+    from apps.audit.services import record
+    from apps.orders.models import Order
+
+    deleted, refused = [], []
+    for number in dict.fromkeys(order_numbers):  # unique, in order
+        with transaction.atomic():
+            order = Order.objects.select_for_update().filter(order_number=number).first()
+            if order is None:
+                refused.append({"order_number": number, "reason": "الطلب مش موجود"})
+                continue
+            reason = order_delete_blocker(order)
+            if reason:
+                refused.append({"order_number": number, "reason": reason})
+                continue
+            snapshot = {
+                "order_number": order.order_number,
+                "status": order.status,
+                "customer_name": order.customer_name,
+                "customer_phone": order.customer_phone,
+                "grand_total": str(order.grand_total.amount),
+                "payment_method": order.payment_method,
+                "created_at": order.created_at.isoformat(),
+                "items": [
+                    {"sku": i.sku_snapshot, "quantity": i.quantity, "unit_price": str(i.unit_price.amount)}
+                    for i in order.items.all()
+                ],
+            }
+            pk = order.pk
+            order.payments.all().delete()  # only unpaid attempts reach here
+            order.delete()
+            record(actor=actor, action=AuditAction.DELETE, model_name="Order", object_id=pk,
+                   changes=snapshot, request=request)
+            deleted.append(number)
+    return {"deleted": deleted, "refused": refused}

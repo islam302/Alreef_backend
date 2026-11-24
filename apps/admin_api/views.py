@@ -142,8 +142,10 @@ class AdminSalesChartView(APIView):
 @extend_schema(tags=["Admin"])
 class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
     """
-    Orders are never created or deleted from the dashboard - they are the
-    financial record. Staff move them through the state machine instead.
+    Orders are never created from the dashboard, and are the financial record:
+    staff move them through the state machine. The one exception is the
+    `delete` action, which removes only cancelled orders that never moved money
+    or goods (test orders, duplicates), with an audit entry for each.
 
     POST and PATCH are allowed only so the `status`, `cancel` and `notes`
     actions can be routed; the base class has no create/update/destroy, so
@@ -201,6 +203,22 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
         )
         order = self.get_queryset().get(pk=order.pk)
         return success_response(AdminOrderDetailSerializer(order).data, message="Order status updated.")
+
+    @action(detail=False, methods=["post"], url_path="delete")
+    def delete_orders(self, request):
+        """
+        Permanently delete cancelled orders that never moved money or goods
+        (see admin_services.order_delete_blocker). Anything else is refused
+        with a reason and left untouched.
+        """
+        numbers = request.data.get("order_numbers")
+        if not isinstance(numbers, list) or not numbers or len(numbers) > 200 or not all(
+            isinstance(n, str) and 0 < len(n) <= 64 for n in numbers
+        ):
+            raise ApplicationError(ErrorCodes.VALIDATION_ERROR, "order_numbers must be a list of 1-200 order numbers.")
+        result = admin_services.delete_orders(numbers, actor=request.user, request=request)
+        count = len(result["deleted"])
+        return success_response(result, message=f"Deleted {count} order(s).")
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, order_number=None):
