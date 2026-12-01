@@ -41,6 +41,10 @@ class Promotion(BaseModel):
     priority = models.PositiveSmallIntegerField(default=0, help_text="Higher priority wins when promotions are not stackable")
     stackable = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
+    # Marks a promotion the dashboard manages itself (e.g. the free-shipping
+    # switches on the offers screen), so it is found by role, not by a name
+    # staff might change. Null on everything created by hand.
+    key = models.CharField(max_length=40, null=True, blank=True, unique=True, editable=False)
 
     class Meta:
         ordering = ["-priority"]

@@ -53,5 +53,7 @@ urlpatterns = [
     # Staff-only view of which payment methods are live and what is missing from
     # the rest. The public /payments/methods/ never says why.
     path("payment-methods/", views.AdminPaymentMethodsView.as_view(), name="payment-methods"),
+    # The free-shipping switches on the dashboard's offers screen.
+    path("free-shipping/", views.AdminFreeShippingView.as_view(), name="free-shipping"),
     path("", include(router.urls)),
 ]

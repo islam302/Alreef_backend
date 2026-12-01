@@ -61,7 +61,10 @@ def _scope_ids(promotion: Promotion):
 def _matches_scope(promotion: Promotion, product) -> bool:
     product_ids, category_ids, brand_ids = _scope_ids(promotion)
     if not (product_ids or category_ids or brand_ids):
-        return True
+        # An empty scope is the whole store — but only for a promotion staff
+        # wrote that way. A dashboard-managed one whose last product was
+        # deleted covers nothing, never every order.
+        return not promotion.key
     if covers_offers(promotion) and is_on_sale(product):
         return True
     return product.pk in product_ids or product.category_id in category_ids or product.brand_id in brand_ids
@@ -137,3 +140,102 @@ def _buy_x_get_y_discount(promotion: Promotion, items, currency: str) -> Money:
     discounted_units = unit_prices[:free_units]
     total = sum(discounted_units, start=Money(0, currency)) if discounted_units else Money(0, currency)
     return total * (promotion.get_discount_percent / 100)
+
+
+# ---------------------------------------------------------------------------
+# Free shipping, managed from the dashboard's offers screen
+# ---------------------------------------------------------------------------
+# One automatic free-shipping promotion the dashboard owns: the products staff
+# switch on, plus (optionally) everything on sale through the `offers` scope.
+# A cart holding any of them ships free — the rule every free-shipping
+# promotion already follows at checkout and on the storefront.
+FREE_SHIPPING_KEY = "dashboard-free-shipping"
+FREE_SHIPPING_NAME = "شحن مجاني"
+# What deploy/scripts/offers-free-shipping.py created by hand before this
+# screen existed; adopted rather than duplicated.
+_LEGACY_FREE_SHIPPING_NAME = "شحن مجاني على العروض"
+
+
+def _free_shipping_promotion(*, for_update: bool = False) -> Promotion | None:
+    queryset = Promotion.objects.select_for_update() if for_update else Promotion.objects.all()
+    promotion = queryset.filter(key=FREE_SHIPPING_KEY).first()
+    if promotion is None:
+        promotion = queryset.filter(
+            key__isnull=True, promotion_type=PromotionType.FREE_SHIPPING, name=_LEGACY_FREE_SHIPPING_NAME,
+        ).first()
+    return promotion
+
+
+def _is_live(promotion: Promotion) -> bool:
+    now = timezone.now()
+    return (
+        promotion.is_active
+        and (promotion.start_date is None or promotion.start_date <= now)
+        and (promotion.end_date is None or promotion.end_date >= now)
+    )
+
+
+def free_shipping_state() -> dict:
+    """What ships free right now, as the offers screen shows it."""
+    promotion = _free_shipping_promotion()
+    if promotion is None or not _is_live(promotion):
+        return {"all_offers": False, "product_ids": []}
+    return {
+        "all_offers": promotion.categories.filter(slug=OFFERS_SLUG).exists(),
+        "product_ids": sorted(promotion.products.values_list("pk", flat=True)),
+    }
+
+
+def set_free_shipping(*, products_on=(), products_off=(), all_offers: bool | None = None) -> dict:
+    """
+    Switch free shipping on or off for products and/or for everything on sale.
+
+    The promotion is switched off whenever it covers nothing: an empty scope
+    reads as "the whole store" everywhere else, and that must never be the
+    result of turning the last product off.
+    """
+    from django.db import transaction
+
+    from apps.categories.models import Category
+
+    with transaction.atomic():
+        promotion = _free_shipping_promotion(for_update=True)
+        if promotion is None:
+            # get_or_create on the unique key: two first saves at once end up
+            # with one promotion, not an IntegrityError.
+            Promotion.objects.get_or_create(
+                key=FREE_SHIPPING_KEY,
+                defaults={"name": FREE_SHIPPING_NAME, "promotion_type": PromotionType.FREE_SHIPPING, "is_active": False},
+            )
+            promotion = _free_shipping_promotion(for_update=True)
+        if not _is_live(promotion):
+            # Paused or expired (e.g. from the Django admin): the screen showed
+            # nothing shipping free, so start from exactly that.
+            promotion.products.clear()
+            promotion.categories.clear()
+        # The dashboard owns this promotion's whole scope: nothing it cannot
+        # show may keep shipping free behind its back.
+        promotion.brands.clear()
+        promotion.categories.remove(*promotion.categories.exclude(slug=OFFERS_SLUG))
+
+        if all_offers is not None:
+            offers = Category.objects.filter(slug=OFFERS_SLUG).first()
+            if all_offers:
+                if offers is None:
+                    # A scope marker, not a shelf: hidden from the storefront's
+                    # category lists (its offers filter is a price rule).
+                    offers = Category.objects.create(slug=OFFERS_SLUG, name_en="Offers", name_ar="العروض", is_active=False)
+                promotion.categories.add(offers)
+            elif offers is not None:
+                promotion.categories.remove(offers)
+        if products_on:
+            promotion.products.add(*products_on)
+        if products_off:
+            promotion.products.remove(*products_off)
+
+        promotion.key = FREE_SHIPPING_KEY
+        promotion.start_date = promotion.end_date = None
+        promotion.stackable = True
+        promotion.is_active = promotion.products.exists() or promotion.categories.exists()
+        promotion.save()
+    return free_shipping_state()

@@ -853,3 +853,29 @@ class ShipmentWriteSerializer(serializers.Serializer):
         if value and not value.lower().startswith(("https://", "http://")):
             raise serializers.ValidationError("Must start with https:// or http://.")
         return value
+
+
+class FreeShippingSerializer(serializers.Serializer):
+    """What ships free: everything on sale, and/or products picked one by one."""
+
+    all_offers = serializers.BooleanField(read_only=True)
+    product_ids = serializers.ListField(child=serializers.IntegerField(), read_only=True)
+
+
+class FreeShippingUpdateSerializer(serializers.Serializer):
+    all_offers = serializers.BooleanField(required=False)
+    products_on = serializers.ListField(
+        child=serializers.PrimaryKeyRelatedField(queryset=Product.objects.all()),
+        required=False, default=list, max_length=200,
+    )
+    products_off = serializers.ListField(
+        child=serializers.PrimaryKeyRelatedField(queryset=Product.objects.all()),
+        required=False, default=list, max_length=200,
+    )
+
+    def validate(self, attrs):
+        if "all_offers" not in attrs and not attrs["products_on"] and not attrs["products_off"]:
+            raise serializers.ValidationError("Nothing to change.")
+        if {p.pk for p in attrs["products_on"]} & {p.pk for p in attrs["products_off"]}:
+            raise serializers.ValidationError("A product cannot be switched on and off at once.")
+        return attrs

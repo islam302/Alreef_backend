@@ -25,11 +25,14 @@ from rest_framework.views import APIView
 
 from apps.admin_api import services as admin_services
 from apps.admin_api.mixins import (
+    AuditedMixin,
     DeletableEnvelopeViewSet,
     EnvelopeViewSet,
     ReadOnlyEnvelopeViewSet,
 )
 from apps.admin_api.serializers import (
+    FreeShippingSerializer,
+    FreeShippingUpdateSerializer,
     AdminAuditLogSerializer,
     AdminBatchSerializer,
     AdminCategorySerializer,
@@ -77,6 +80,7 @@ from apps.orders.models import Order, OrderStatus, ReturnRequest
 from apps.orders.services import change_status_by_staff, complete_return_and_refund, decide_return_request
 from apps.orders.selectors import units_sold_subquery
 from apps.payments.models import Payment
+from apps.promotions import services as promotion_services
 from apps.reviews.models import ChatScreenshot, Review, StoreReview
 from apps.shipping.models import Governorate, ShippingMethod, ShippingRate, ShippingZone
 from apps.shipping.services import save_order_shipment, set_governorate_rate
@@ -865,6 +869,38 @@ class AdminPaymentViewSet(ReadOnlyEnvelopeViewSet):
             )
 
         return success_response(AdminPaymentSerializer(payment).data, message=message)
+
+
+@extend_schema(tags=["Admin"])
+class AdminFreeShippingView(AuditedMixin, APIView):
+    """
+    GET/PATCH /api/v1/admin-api/free-shipping/
+
+    The free-shipping switches on the dashboard's offers screen: everything
+    on sale (`all_offers`) and/or products picked one by one. A cart holding
+    any of them ships free, at checkout and as the storefront advertises it.
+    """
+
+    permission_classes = [IsAdminUser]
+    audit_model_name = "Promotion"
+
+    @extend_schema(responses=envelope(FreeShippingSerializer, name="AdminFreeShipping"))
+    def get(self, request):
+        return success_response(promotion_services.free_shipping_state())
+
+    @extend_schema(request=FreeShippingUpdateSerializer, responses=envelope(FreeShippingSerializer, name="AdminFreeShippingUpdate"))
+    def patch(self, request):
+        serializer = FreeShippingUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        state = promotion_services.set_free_shipping(
+            products_on=data["products_on"], products_off=data["products_off"], all_offers=data.get("all_offers"),
+        )
+        self._audit(AuditAction.UPDATE, promotion_services._free_shipping_promotion(), {"free_shipping": {
+            "all_offers": data.get("all_offers"),
+            "on": [p.pk for p in data["products_on"]], "off": [p.pk for p in data["products_off"]],
+        }})
+        return success_response(state, message="Free shipping saved.")
 
 
 @extend_schema(
