@@ -129,7 +129,7 @@ class ProductListSerializer(serializers.ModelSerializer):
         same_jar.sort(key=lambda i: (i.sort_order, i.pk))
         return ProductImageSerializer(same_jar[0]).data if same_jar else None
 
-    def get_computed_badges(self, obj):
+    def get_computed_badges(self, obj) -> list[str]:
         badges = list(obj.badges)
         variants = list(obj.variants.filter(is_active=True))
         if variants:
@@ -142,7 +142,7 @@ class ProductListSerializer(serializers.ModelSerializer):
             badges.append("SALE")
         return badges
 
-    def get_in_stock(self, obj):
+    def get_in_stock(self, obj) -> bool:
         variants = list(obj.variants.filter(is_active=True))
         # A product with no size cannot go in a cart (cart lines are sizes), so
         # it is not "in stock" — reporting True put a dead add button on cards.
@@ -172,7 +172,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "sold_count",
         ]
 
-    def get_computed_badges(self, obj):
+    def get_computed_badges(self, obj) -> list[str]:
         return ProductListSerializer().get_computed_badges(obj)
 
     @extend_schema_field(serializers.IntegerField(allow_null=True))

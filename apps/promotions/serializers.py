@@ -16,13 +16,13 @@ class PromotionScopeSerializer(serializers.Serializer):
     brand_slugs = serializers.SerializerMethodField()
     offers = serializers.SerializerMethodField()
 
-    def get_product_ids(self, obj):
+    def get_product_ids(self, obj) -> list[int]:
         return sorted(p.pk for p in obj.products.all())
 
-    def get_category_slugs(self, obj):
+    def get_category_slugs(self, obj) -> list[str]:
         return sorted(c.slug for c in obj.categories.all())
 
-    def get_brand_slugs(self, obj):
+    def get_brand_slugs(self, obj) -> list[str]:
         return sorted(b.slug for b in obj.brands.all())
 
     def get_offers(self, obj):

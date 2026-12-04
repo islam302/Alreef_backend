@@ -162,7 +162,7 @@ class CheckoutTotalsSerializer(serializers.Serializer):
     def get_grand_total(self, obj):
         return _amount(obj.grand_total)
 
-    def get_currency(self, obj):
+    def get_currency(self, obj) -> str:
         return str(obj.grand_total.currency)
 
 
