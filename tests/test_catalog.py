@@ -60,6 +60,28 @@ def test_product_detail_404_for_unpublished(api_client, category, brand):
     assert response.status_code == 404
 
 
+def test_archived_product_points_old_links_at_its_category(api_client, category, brand):
+    """An offer taken off sale keeps its links in posts and chats: they land on its category, not a 404."""
+    _make_product(category, brand, slug="white-friday-offer", sku="OFFER-WF-001", status=ProductStatus.ARCHIVED)
+    response = api_client.get(f"{PRODUCTS_URL}white-friday-offer/")
+    assert response.status_code == 404
+    assert response.json()["errors"] == {"code": "PRODUCT_NOT_FOUND", "fields": {"redirect_to": "/products/honey"}}
+
+
+def test_retired_product_in_a_hidden_category_points_at_the_shop(api_client, category, brand):
+    category.is_active = False
+    category.save()
+    _make_product(category, brand, slug="old-offer", sku="OFFER-OLD-001", published=False)
+    response = api_client.get(f"{PRODUCTS_URL}old-offer/")
+    assert response.json()["errors"]["fields"] == {"redirect_to": "/products"}
+
+
+def test_unknown_product_slug_is_a_plain_404(api_client):
+    response = api_client.get(f"{PRODUCTS_URL}never-existed/")
+    assert response.status_code == 404
+    assert "redirect_to" not in (response.json()["errors"].get("fields") or {})
+
+
 def test_category_tree_structure(api_client, category):
     child = Category.objects.create(name_en="Wildflower", name_ar="زهور برية", slug="wildflower", parent=category, is_active=True)
 

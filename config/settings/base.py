@@ -474,6 +474,12 @@ SMS_API_KEY = config("SMS_API_KEY", default="")
 SMS_API_SECRET = config("SMS_API_SECRET", default="")
 SMS_SENDER_ID = config("SMS_SENDER_ID", default="ALREEF")
 
+# GA4 purchases sent from the server (apps/analytics/ga4.py), so orders from
+# browsers that block Google Analytics are still counted. Both empty = off.
+# GA4 Admin -> Data streams -> the web stream -> Measurement Protocol API secrets.
+GA4_MEASUREMENT_ID = config("GA4_MEASUREMENT_ID", default="")
+GA4_API_SECRET = config("GA4_API_SECRET", default="")
+
 WHATSAPP_PROVIDER = config("WHATSAPP_PROVIDER", default="console")  # console | meta_cloud_api
 WHATSAPP_PHONE_NUMBER_ID = config("WHATSAPP_PHONE_NUMBER_ID", default="")
 WHATSAPP_ACCESS_TOKEN = config("WHATSAPP_ACCESS_TOKEN", default="")

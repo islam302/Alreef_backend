@@ -9,3 +9,7 @@ def record_event_task(*, event_type: str, user_id=None, session_key: str = "", p
         event_type=event_type, user_id=user_id, session_key=session_key, product_id=product_id, order_id=order_id,
         metadata=metadata or {},
     )
+
+
+# Registered here so the worker (autodiscover reads tasks.py) knows it.
+from apps.analytics.ga4 import send_purchase_task  # noqa: E402,F401

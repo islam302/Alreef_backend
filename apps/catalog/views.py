@@ -1,6 +1,7 @@
 import logging
 
 from django.db.models import Case, F, IntegerField, Q, Value, When
+from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import permissions
 from rest_framework.filters import OrderingFilter, SearchFilter
@@ -97,9 +98,34 @@ class ProductDetailView(RetrieveAPIView):
         return _published_products()
 
     def retrieve(self, request, *args, **kwargs):
-        product = self.get_object()
+        try:
+            product = self.get_object()
+        except Http404:
+            destination = _retired_product_destination(kwargs.get("slug"))
+            if destination is None:
+                raise
+            raise ApplicationError(ErrorCodes.PRODUCT_NOT_FOUND, "Product not found.", destination) from None
         _track_recently_viewed(request, product)
         return success_response(self.get_serializer(product).data)
+
+
+def _retired_product_destination(slug):
+    """
+    Where an old link to a product the shop took off sale should land.
+
+    An archived or unpublished product keeps its slug, and its old links live on
+    in Facebook posts, WhatsApp chats and search results: sending those visitors
+    to the 404 page lost them (the White Friday offer did, for weeks). They now
+    go to the product's category, which sells what replaced it. A slug that
+    never existed still gets a plain 404.
+    """
+    if not slug:
+        return None
+    product = Product.objects.filter(slug=slug).select_related("category").first()
+    category = product.category if product else None
+    if not category or not category.is_active:
+        return {"redirect_to": "/products"} if product else None
+    return {"redirect_to": f"/products/{category.slug}"}
 
 
 def _track_recently_viewed(request, product):
