@@ -162,3 +162,23 @@ def test_feed_is_read_only(api_client, catalogue):
 
 def test_empty_catalogue_is_still_a_valid_feed(api_client, db):
     assert _feed(api_client) == {}
+
+
+def test_a_size_without_photos_of_its_own_uses_its_products_other_photos(api_client, category):
+    product = _product(category, "citrus")
+    half = _variant(product, "CIT-500G", 500, "180.00", stock=5, sort_order=0)
+    kilo = _variant(product, "CIT-1KG", 1000, "330.00", stock=5, sort_order=1)
+    ProductImage.objects.create(product=product, variant=kilo, image="products/9/kilo.jpg", is_primary=True)
+
+    items = _feed(api_client)
+    # Before, the half kilo had no image and was left out of the feed.
+    assert set(items) == {"CIT-500G", "CIT-1KG"}
+    assert items["CIT-500G"].findtext(f"{G}image_link").endswith("/products/9/kilo.jpg")
+    assert half.pk  # the size is still its own item, with its own id and price
+    assert items["CIT-500G"].findtext(f"{G}price") == "180.00 EGP"
+
+
+def test_links_use_the_canonical_storefront_host_when_set(api_client, catalogue, settings):
+    settings.CANONICAL_STOREFRONT_URL = "https://www.shop.example.test"
+    items = _feed(api_client)
+    assert items["SIDR-250G"].findtext("link") == "https://www.shop.example.test/product/mountain-sidr?size=250"

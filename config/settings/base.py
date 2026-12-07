@@ -520,6 +520,10 @@ WHATSAPP_ORDER_TEMPLATES = {
 }
 
 FRONTEND_URL = config("FRONTEND_URL", default="http://localhost:3000")
+# The storefront host search engines index (e.g. https://www.alref.net when
+# FRONTEND_URL is the bare domain that redirects there). Crawler-facing links
+# only — the Merchant Center feed. Empty: FRONTEND_URL.
+CANONICAL_STOREFRONT_URL = config("CANONICAL_STOREFRONT_URL", default="")
 
 # Sign in with Google / Facebook (apps.social_auth). Empty switches a provider
 # off: its button disappears from the storefront and its endpoint answers 404.
