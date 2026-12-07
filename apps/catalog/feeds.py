@@ -8,8 +8,9 @@ variant of an active, published product). Merchant Center fetches it on a
 schedule, so the body is cached for a while per host; prices and stock in the
 feed may therefore trail the shop by up to FEED_CACHE_SECONDS.
 
-Links point at the storefront (FRONTEND_URL, through apps.core.frontend_links,
-never the request host). Image links are built the way the product API builds
+Links point at the storefront's canonical host (CANONICAL_STOREFRONT_URL, else
+FRONTEND_URL, through apps.core.frontend_links, never the request host), so
+Merchant Center does not meet a redirect. Image links are built the way the product API builds
 them (absolute URLs from the request), because the media files are served by
 the API side and the storage backend may already hand out absolute URLs.
 """
@@ -23,14 +24,14 @@ from django.utils.html import strip_tags
 from django.views.decorators.http import require_GET
 
 from apps.catalog.views import _published_products
-from apps.core.frontend_links import frontend_url
+from apps.core.frontend_links import canonical_storefront_url
 from apps.inventory.services import get_or_create_item
 
 G_NS = "http://base.google.com/ns/1.0"
 ET.register_namespace("g", G_NS)
 
 FEED_CACHE_SECONDS = 30 * 60
-FEED_CACHE_KEY = "feeds:google-merchant:v1:{host}"
+FEED_CACHE_KEY = "feeds:google-merchant:v2:{host}"
 
 BRAND = "الريف"
 SHOP_DESCRIPTION = "عسل نحل طبيعي ومنتجات النحل من الريف"
@@ -102,13 +103,22 @@ def _flat_shipping_price():
 
 
 def _images_for(product, variant):
-    """The size's own photos first, then the product's shared ones; never
-    another size's photos (they show a different jar)."""
+    """
+    The size's own photos first, then the product's shared ones.
+
+    A size with neither (its product's photos were all attached to another
+    size) falls back to the product's other photos, as the product page does
+    when that size is picked: the same honey in its other jar is a truer
+    picture than no item at all, and Merchant Center drops an item without an
+    image.
+    """
     images = list(product.images.all())
+    key = lambda i: (not i.is_primary, i.sort_order, i.pk)  # noqa: E731
     own = [i for i in images if i.variant_id == variant.id]
     shared = [i for i in images if i.variant_id is None]
-    key = lambda i: (not i.is_primary, i.sort_order, i.pk)  # noqa: E731
-    return sorted(own, key=key) + sorted(shared, key=key)
+    if own or shared:
+        return sorted(own, key=key) + sorted(shared, key=key)
+    return sorted(images, key=key)
 
 
 def _category_path(category) -> str:
@@ -121,7 +131,7 @@ def build_feed(request) -> bytes:
     rss = ET.Element("rss", {"version": "2.0"})
     channel = ET.SubElement(rss, "channel")
     ET.SubElement(channel, "title").text = BRAND
-    ET.SubElement(channel, "link").text = frontend_url("/")
+    ET.SubElement(channel, "link").text = canonical_storefront_url("/")
     ET.SubElement(channel, "description").text = SHOP_DESCRIPTION
 
     shipping_price = _flat_shipping_price()
@@ -152,7 +162,7 @@ def build_feed(request) -> bytes:
             _g(item, "item_group_id", product.sku or product.pk)
             ET.SubElement(item, "title").text = _clean(title)[:MAX_TITLE]
             ET.SubElement(item, "description").text = description[:MAX_DESCRIPTION]
-            ET.SubElement(item, "link").text = frontend_url(f"/product/{product.slug}", **query)
+            ET.SubElement(item, "link").text = canonical_storefront_url(f"/product/{product.slug}", **query)
             _g(item, "image_link", request.build_absolute_uri(images[0].image.url))
             for extra in images[1 : 1 + MAX_ADDITIONAL_IMAGES]:
                 _g(item, "additional_image_link", request.build_absolute_uri(extra.image.url))

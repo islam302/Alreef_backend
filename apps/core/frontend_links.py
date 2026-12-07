@@ -26,6 +26,24 @@ from django.conf import settings
 def frontend_url(path: str = "/", **query) -> str:
     """
     An absolute URL on the configured frontend origin.
+    """
+    return _absolute(settings.FRONTEND_URL, path, query)
+
+
+def canonical_storefront_url(path: str = "/", **query) -> str:
+    """
+    An absolute URL on the storefront's canonical origin
+    (CANONICAL_STOREFRONT_URL, FRONTEND_URL when unset): the host search
+    engines index and that every page's <link rel="canonical"> names. Used
+    where a crawler, not a person, follows the link, such as the Merchant
+    Center feed, so the link does not go through a redirect.
+    """
+    return _absolute(settings.CANONICAL_STOREFRONT_URL or settings.FRONTEND_URL, path, query)
+
+
+def _absolute(origin: str, path: str, query: dict) -> str:
+    """
+    `origin` + `path` + `query`.
 
     `path` is treated as a path, never as a URL: anything that arrives with a
     scheme, an authority, or a protocol-relative "//" prefix is reduced to its
@@ -39,7 +57,7 @@ def frontend_url(path: str = "/", **query) -> str:
     if not safe_path.startswith("/"):
         safe_path = "/" + safe_path
 
-    base = urlsplit(settings.FRONTEND_URL.rstrip("/"))
+    base = urlsplit(origin.rstrip("/"))
     merged_query = urlencode({k: v for k, v in query.items() if v is not None})
 
     return urlunsplit((base.scheme, base.netloc, base.path + safe_path, merged_query, ""))
