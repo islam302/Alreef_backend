@@ -171,7 +171,7 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
         queryset = (
             Order.objects.select_related("user")
             .prefetch_related(
-                "items", "status_history__changed_by", "payments__refunds",
+                "items__variant", "status_history__changed_by", "payments__refunds",
                 "shipments__shipping_method", "shipments__events",
             )
             .annotate(item_count=Count("items", distinct=True))
@@ -185,6 +185,14 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
         payment_methods = [m for m in params.get("payment_method", "").split(",") if m]
         if payment_methods:
             queryset = queryset.filter(payment_method__in=payment_methods)
+
+        sources = [x for x in params.get("source", "").split(",") if x]
+        if sources:
+            # "unknown" = orders with no recorded source (placed before tracking).
+            query = Q(source__in=[x for x in sources if x != "unknown"])
+            if "unknown" in sources:
+                query |= Q(source="")
+            queryset = queryset.filter(query)
 
         date_from, date_to = _parse_date_range(self.request)
         if date_from:

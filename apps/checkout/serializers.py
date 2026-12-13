@@ -14,6 +14,8 @@ class CheckoutInputSerializer(serializers.Serializer):
     payment_method = serializers.ChoiceField(choices=PaymentMethodSnapshot.choices)
     coupon_code = serializers.CharField(max_length=50, required=False, allow_blank=True, default="")
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    # How the visitor reached the store (apps.orders.attribution cleans it).
+    attribution = serializers.DictField(required=False, allow_empty=True)
     # COD with a deposit: how the deposit is sent. Blank picks the first
     # configured route; ignored for every other payment method.
     deposit_route = serializers.ChoiceField(choices=["vodafone_cash", "instapay"], required=False, allow_blank=True, default="")
@@ -75,6 +77,8 @@ class GuestCheckoutInputSerializer(serializers.Serializer):
     payment_method = serializers.ChoiceField(choices=PaymentMethodSnapshot.choices)
     coupon_code = serializers.CharField(max_length=50, required=False, allow_blank=True, default="")
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    # How the visitor reached the store (apps.orders.attribution cleans it).
+    attribution = serializers.DictField(required=False, allow_empty=True)
     # COD with a deposit: how the deposit is sent. Blank picks the first
     # configured route; ignored for every other payment method.
     deposit_route = serializers.ChoiceField(choices=["vodafone_cash", "instapay"], required=False, allow_blank=True, default="")

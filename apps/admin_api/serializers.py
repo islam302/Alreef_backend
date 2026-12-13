@@ -54,16 +54,21 @@ class AdminOrderListSerializer(serializers.ModelSerializer):
 
     item_count = serializers.IntegerField(read_only=True, default=0)
     is_cod = serializers.SerializerMethodField()
+    source_paid = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = [
             "id", "order_number", "status", "customer_name", "customer_phone", "customer_email",
             "payment_method", "is_cod", "grand_total", "currency", "item_count", "created_at",
+            "source", "source_paid",
         ]
 
     def get_is_cod(self, obj) -> bool:
         return obj.payment_method == "cod"
+
+    def get_source_paid(self, obj) -> bool:
+        return bool((obj.source_detail or {}).get("paid"))
 
 
 #: Metadata keys an operator may see. Everything else on `Payment.metadata` is
@@ -224,6 +229,7 @@ class AdminOrderDetailSerializer(serializers.ModelSerializer):
     payments = AdminPaymentSerializer(many=True, read_only=True)
     shipments = serializers.SerializerMethodField()
     delete_blocker = serializers.SerializerMethodField()
+    accounting = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -233,7 +239,7 @@ class AdminOrderDetailSerializer(serializers.ModelSerializer):
             "shipping_address_snapshot", "shipping_method_name", "payment_method",
             "subtotal", "coupon_code", "coupon_discount", "promotion_discount", "loyalty_discount",
             "gift_card_amount_used", "store_credit_amount_used", "tax_total", "shipping_total",
-            "cod_fee", "grand_total", "notes", "cancel_reason",
+            "cod_fee", "grand_total", "notes", "cancel_reason", "source", "source_detail", "accounting",
             "confirmed_at", "shipped_at", "delivered_at", "cancelled_at", "created_at", "updated_at",
             "items", "status_history", "payments", "shipments",
         ]
@@ -242,6 +248,12 @@ class AdminOrderDetailSerializer(serializers.ModelSerializer):
         # A method field because the shipping serializers are declared further
         # down this module.
         return AdminShipmentSerializer(obj.shipments.all(), many=True).data
+
+    def get_accounting(self, obj) -> dict:
+        """What this order made us: revenue, supplier cost, courier cost, profit."""
+        from apps.accounting.services import as_json, order_figures
+
+        return as_json(order_figures(obj))
 
     def get_delete_blocker(self, obj) -> str:
         """Why the order can't be deleted (Arabic), or "" when it can."""

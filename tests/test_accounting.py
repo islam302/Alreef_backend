@@ -1,0 +1,146 @@
+"""The books: per-order profit, the period report, expenses and the courier rate."""
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+
+import pytest
+from django.utils import timezone
+
+from apps.accounting import services
+from apps.accounting.models import AccountingSettings, Expense
+from apps.orders.models import Order, OrderStatus
+from apps.orders.services import transition_status
+
+pytestmark = pytest.mark.django_db
+
+REPORT = "/api/v1/admin-api/accounting/report/"
+EXPENSES = "/api/v1/admin-api/accounting/expenses/"
+SETTINGS = "/api/v1/admin-api/accounting/settings/"
+
+
+def _place(client, variant, address, shipping_setup, quantity=1):
+    client.post("/api/v1/cart/items/", {"variant_id": variant.id, "quantity": quantity}, format="json")
+    response = client.post(
+        "/api/v1/checkout/",
+        {"address_id": address.id, "shipping_method_id": shipping_setup["method"].id, "payment_method": "cod"},
+        format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
+    )
+    assert response.status_code == 201, response.content
+    return Order.objects.get(order_number=response.json()["data"]["order"]["order_number"])
+
+
+@pytest.fixture
+def costed_variant(product_with_variant_and_stock):
+    variant = product_with_variant_and_stock["variant"]
+    variant.cost_price = Decimal("100.00")
+    variant.save()
+    return variant
+
+
+def test_checkout_snapshots_supplier_and_courier_cost(authenticated_client, costed_variant, address, shipping_setup):
+    order = _place(authenticated_client, costed_variant, address, shipping_setup, quantity=2)
+    assert order.shipping_cost == Decimal("85.00")
+    assert order.items.get().unit_cost == Decimal("100.00")
+
+    # Changing the price later does not rewrite what this order cost.
+    costed_variant.cost_price = Decimal("999.00")
+    costed_variant.save()
+    figures = services.order_figures(Order.objects.get(pk=order.pk))
+    assert figures["product_cost"] == Decimal("200.00")
+    assert figures["shipping_cost"] == Decimal("85.00")
+    assert figures["profit"] == order.grand_total.amount - Decimal("285.00")
+    assert figures["stage"] == "in_progress"
+
+
+def test_the_courier_rate_is_a_setting(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    assert staff_client.get(SETTINGS).json()["data"]["shipping_cost_per_order"] == "85.00"
+    assert staff_client.patch(SETTINGS, {"shipping_cost_per_order": "90"}, format="json").status_code == 200
+    assert AccountingSettings.load().shipping_cost_per_order == Decimal("90.00")
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    assert order.shipping_cost == Decimal("90.00")
+    assert staff_client.patch(SETTINGS, {"shipping_cost_per_order": "-1"}, format="json").status_code == 400
+
+
+def test_missing_cost_is_reported_not_hidden(authenticated_client, product_with_variant_and_stock, address, shipping_setup):
+    order = _place(authenticated_client, product_with_variant_and_stock["variant"], address, shipping_setup)
+    figures = services.order_figures(order)
+    assert figures["product_cost"] == Decimal("0.00")
+    assert figures["missing_costs"] == ["عسل السدر · 500g"]
+
+
+def test_stages(authenticated_client, costed_variant, address, shipping_setup):
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    for status in (OrderStatus.PROCESSING, OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.DELIVERED):
+        order = transition_status(order, status)
+    delivered = services.order_figures(order)
+    assert delivered["stage"] == "delivered" and delivered["revenue"] == order.grand_total.amount
+
+    # Came back after shipping: no sale, goods back, courier still paid.
+    order.status = OrderStatus.RETURNED
+    returned = services.order_figures(order)
+    assert returned == {**returned, "stage": "returned", "revenue": Decimal("0.00"), "product_cost": Decimal("0.00"),
+                        "shipping_cost": Decimal("85.00"), "profit": Decimal("-85.00")}
+
+    order.status = OrderStatus.CANCELLED
+    assert services.order_figures(order)["profit"] == Decimal("0.00")
+
+
+def test_period_report(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    first = _place(authenticated_client, costed_variant, address, shipping_setup)
+    second = _place(authenticated_client, costed_variant, address, shipping_setup)
+    cancelled = _place(authenticated_client, costed_variant, address, shipping_setup)
+    transition_status(cancelled, OrderStatus.CANCELLED)
+
+    today = timezone.localdate()
+    Expense.objects.create(date=today, category="salaries", amount=Decimal("3000"))
+    Expense.objects.create(date=today, category="ads", amount=Decimal("500"))
+    Expense.objects.create(date=today - dt.timedelta(days=400), category="rent", amount=Decimal("9999"))
+
+    data = staff_client.get(REPORT, {"date_from": today.isoformat(), "date_to": today.isoformat()}).json()["data"]
+    revenue = first.grand_total.amount + second.grand_total.amount
+    assert data["orders"] == 2
+    assert Decimal(data["revenue"]) == revenue
+    assert Decimal(data["owed_supplier"]) == Decimal("200.00")
+    assert Decimal(data["owed_courier"]) == Decimal("170.00")
+    assert Decimal(data["gross_profit"]) == revenue - Decimal("370.00")
+    assert Decimal(data["expenses"]["total"]) == Decimal("3500.00")
+    assert Decimal(data["expenses"]["by_category"]["salaries"]) == Decimal("3000.00")
+    assert Decimal(data["net_profit"]) == revenue - Decimal("370.00") - Decimal("3500.00")
+    assert data["stages"]["in_progress"]["orders"] == 2
+    assert {row["order_number"] for row in data["rows"]} == {first.order_number, second.order_number}
+
+
+def test_report_defaults_to_this_month_and_rejects_bad_ranges(staff_client):
+    data = staff_client.get(REPORT).json()["data"]
+    today = timezone.localdate()
+    assert data["date_from"] == today.replace(day=1).isoformat() and data["date_to"] == today.isoformat()
+    assert staff_client.get(REPORT, {"date_from": "2026-05-02", "date_to": "2026-05-01"}).status_code == 400
+    assert staff_client.get(REPORT, {"date_from": "2020-01-01", "date_to": "2026-01-01"}).status_code == 400
+    assert staff_client.get(REPORT, {"date_from": "nope"}).status_code == 400
+
+
+def test_expenses_crud(staff_client):
+    created = staff_client.post(EXPENSES, {"date": "2026-12-01", "category": "salaries", "amount": "4500", "note": "مرتب ديسمبر"}, format="json")
+    assert created.status_code == 201
+    expense_id = created.json()["data"]["id"]
+    assert created.json()["data"]["category_label"] == "رواتب"
+    assert staff_client.patch(f"{EXPENSES}{expense_id}/", {"amount": "5000"}, format="json").status_code == 200
+    assert Expense.objects.get(pk=expense_id).amount == Decimal("5000.00")
+    assert staff_client.post(EXPENSES, {"date": "2026-12-01", "category": "salaries", "amount": "0"}, format="json").status_code == 400
+    assert staff_client.post(EXPENSES, {"date": "2026-12-01", "category": "bribes", "amount": "10"}, format="json").status_code == 400
+    assert staff_client.delete(f"{EXPENSES}{expense_id}/").status_code == 200
+    assert not Expense.objects.exists()
+
+
+def test_order_detail_carries_its_books(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    data = staff_client.get(f"/api/v1/admin-api/orders/{order.order_number}/").json()["data"]
+    assert data["accounting"]["product_cost"] == "100.00"
+    assert data["accounting"]["shipping_cost"] == "85.00"
+
+
+@pytest.mark.parametrize("url", [REPORT, EXPENSES, SETTINGS])
+def test_customers_cannot_see_the_books(authenticated_client, api_client, url):
+    assert authenticated_client.get(url).status_code in (401, 403)
+    assert api_client.get(url).status_code in (401, 403)

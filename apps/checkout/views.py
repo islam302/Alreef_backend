@@ -151,6 +151,10 @@ class CheckoutCreateView(IdempotentRequestMixin, APIView):
             "role": payment.metadata.get("role", ""),
             "due_on_delivery": payment.metadata.get("due_on_delivery", ""),
         }
+        from apps.orders import attribution
+
+        attribution.apply(order, data.get("attribution"))
+
         # The browser's GA4 purchase is lost to blockers; this copy is not (deduplicated by order number).
         from apps.analytics import ga4
 

@@ -290,6 +290,13 @@ def calculate_totals(
     )
 
 
+def _courier_cost():
+    """What the courier will charge us for this order, from the accounting settings."""
+    from apps.accounting.models import AccountingSettings
+
+    return AccountingSettings.load().shipping_cost_per_order
+
+
 @transaction.atomic
 def create_order_from_cart(
     *, user, cart, address, shipping_method_id, payment_method: str, coupon_code: str = "",
@@ -390,6 +397,7 @@ def create_order_from_cart(
         cod_fee=totals.cod_fee,
         grand_total=totals.grand_total,
         notes=notes,
+        shipping_cost=_courier_cost(),
     )
 
     if coupon is not None:
@@ -415,6 +423,7 @@ def create_order_from_cart(
             sku_snapshot=item.variant.sku, unit_price=item.unit_price_snapshot, quantity=item.quantity,
             discount_amount=totals.lines[item.pk][0], tax_amount=totals.lines[item.pk][1],
             line_total=item.line_total,
+            unit_cost=item.variant.cost_price.amount if item.variant.cost_price is not None else None,
         )
 
     from apps.payments import config as payment_config

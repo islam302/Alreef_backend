@@ -53,6 +53,20 @@ class PaymentMethodSnapshot(models.TextChoices):
     COD = "cod", "Cash on delivery"
 
 
+class OrderSource(models.TextChoices):
+    GOOGLE_ADS = "google_ads", "إعلانات جوجل"
+    GOOGLE = "google", "بحث جوجل"
+    FACEBOOK = "facebook", "فيسبوك"
+    INSTAGRAM = "instagram", "إنستجرام"
+    TIKTOK = "tiktok", "تيك توك"
+    WHATSAPP = "whatsapp", "واتساب"
+    AI = "ai", "ذكاء اصطناعي"
+    OTHER_SEARCH = "other_search", "محرك بحث تاني"
+    EMAIL = "email", "إيميل"
+    REFERRAL = "referral", "موقع تاني"
+    DIRECT = "direct", "مباشر"
+
+
 class Order(BaseModel):
     """
     Orders store immutable snapshots (spec §37) of product/pricing/address
@@ -95,6 +109,16 @@ class Order(BaseModel):
 
     notes = models.CharField(max_length=500, blank=True)
     cancel_reason = models.CharField(max_length=255, blank=True)
+
+    # Where the customer came from (apps.orders.attribution). The channel is
+    # derived here, never trusted from the browser; `source_detail` keeps the
+    # campaign tags and the referring site's host behind it. Blank = not
+    # recorded (orders placed before this existed, or storage was blocked).
+    source = models.CharField(max_length=20, choices=OrderSource.choices, blank=True, default="", db_index=True)
+    source_detail = models.JSONField(default=dict, blank=True)
+    # What the courier charges us for this order (apps.accounting), fixed when
+    # it is placed so a later change to the rate does not rewrite old months.
+    shipping_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
 
     confirmed_at = models.DateTimeField(null=True, blank=True)
     shipped_at = models.DateTimeField(null=True, blank=True)
@@ -139,6 +163,9 @@ class OrderItem(BaseModel):
     discount_amount = MoneyField(max_digits=12, decimal_places=2, default_currency="EGP", default=0)
     tax_amount = MoneyField(max_digits=12, decimal_places=2, default_currency="EGP", default=0)
     line_total = MoneyField(max_digits=12, decimal_places=2, default_currency="EGP")
+    # What one unit cost us from the supplier when the order was placed
+    # (apps.accounting). Null = the size had no cost entered at the time.
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["order"]), models.Index(fields=["product"])]

@@ -6,6 +6,7 @@ from django.urls import include, path
 from rest_framework.permissions import IsAdminUser
 from rest_framework.routers import APIRootView, DefaultRouter
 
+from apps.accounting import views as accounting_views
 from apps.admin_api import views
 
 app_name = "admin_api"
@@ -45,6 +46,7 @@ router.register("shipping/governorates", views.AdminShippingGovernorateViewSet, 
 router.register("shipping/zones", views.AdminShippingZoneViewSet, basename="admin-shipping-zone")
 router.register("shipping/rates", views.AdminShippingRateViewSet, basename="admin-shipping-rate")
 router.register("shipping/methods", views.AdminShippingMethodViewSet, basename="admin-shipping-method")
+router.register("accounting/expenses", accounting_views.AccountingExpenseViewSet, basename="admin-accounting-expense")
 
 urlpatterns = [
     path("me/", views.AdminMeView.as_view(), name="me"),
@@ -55,5 +57,7 @@ urlpatterns = [
     path("payment-methods/", views.AdminPaymentMethodsView.as_view(), name="payment-methods"),
     # The free-shipping switches on the dashboard's offers screen.
     path("free-shipping/", views.AdminFreeShippingView.as_view(), name="free-shipping"),
+    path("accounting/report/", accounting_views.AccountingReportView.as_view(), name="accounting-report"),
+    path("accounting/settings/", accounting_views.AccountingSettingsView.as_view(), name="accounting-settings"),
     path("", include(router.urls)),
 ]
