@@ -3,17 +3,19 @@
 
 report/    the period's books (default: this month so far)
 expenses/  running costs entered by hand (salaries, ads, rent…)
-settings/  what the courier charges per order
+settings/       what the courier charges per order
+supplier-paid/  mark orders paid to the supplier, or undo it
 """
 
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
-from rest_framework import filters
+from rest_framework import filters, serializers
 from rest_framework.permissions import IsAdminUser
 from rest_framework.views import APIView
 
 from apps.admin_api.mixins import AuditedMixin, EnvelopeViewSet
 from apps.audit.models import AuditAction
+from apps.audit.services import record
 from apps.core.error_codes import ApplicationError, ErrorCodes
 from apps.core.response import success_response
 
@@ -78,3 +80,29 @@ class AccountingExpenseViewSet(EnvelopeViewSet):
         if category:
             queryset = queryset.filter(category=category)
         return queryset
+
+
+class SupplierPaidSerializer(serializers.Serializer):
+    order_numbers = serializers.ListField(
+        child=serializers.CharField(max_length=30), allow_empty=False, max_length=500,
+    )
+    paid = serializers.BooleanField()
+
+
+@extend_schema(tags=["Admin"], request=SupplierPaidSerializer, responses={200: OpenApiTypes.OBJECT})
+class SupplierPaidView(APIView):
+    """POST {order_numbers: [...], paid: true|false} — settle (or reopen) the supplier for these orders."""
+
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        serializer = SupplierPaidSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        numbers = list(dict.fromkeys(serializer.validated_data["order_numbers"]))
+        paid = serializer.validated_data["paid"]
+        changed = services.mark_supplier_paid(numbers, paid)
+        record(
+            actor=request.user, action=AuditAction.UPDATE, model_name="Order", object_id="",
+            changes={"supplier_paid": paid, "orders": numbers, "changed": changed}, request=request,
+        )
+        return success_response({"changed": changed}, message="Saved.")

@@ -144,3 +144,71 @@ def test_order_detail_carries_its_books(authenticated_client, staff_client, cost
 def test_customers_cannot_see_the_books(authenticated_client, api_client, url):
     assert authenticated_client.get(url).status_code in (401, 403)
     assert api_client.get(url).status_code in (401, 403)
+
+
+SUPPLIER_PAID = "/api/v1/admin-api/accounting/supplier-paid/"
+
+
+def test_supplier_payment_is_tracked_per_order(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    first = _place(authenticated_client, costed_variant, address, shipping_setup)
+    second = _place(authenticated_client, costed_variant, address, shipping_setup)
+    today = timezone.localdate().isoformat()
+
+    data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
+    assert data["supplier_total"] == "200.00" and data["supplier_paid"] == "0.00" and data["owed_supplier"] == "200.00"
+
+    response = staff_client.post(SUPPLIER_PAID, {"order_numbers": [first.order_number], "paid": True}, format="json")
+    assert response.status_code == 200 and response.json()["data"]["changed"] == 1
+    first.refresh_from_db()
+    assert first.supplier_paid_at is not None
+
+    data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
+    assert data["supplier_paid"] == "100.00" and data["owed_supplier"] == "100.00"
+    rows = {r["order_number"]: r for r in data["rows"]}
+    assert rows[first.order_number]["supplier_paid"] is True and rows[second.order_number]["supplier_paid"] is False
+
+    # Marking again changes nothing and keeps the first date.
+    paid_at = first.supplier_paid_at
+    again = staff_client.post(SUPPLIER_PAID, {"order_numbers": [first.order_number], "paid": True}, format="json")
+    assert again.json()["data"]["changed"] == 0
+    first.refresh_from_db()
+    assert first.supplier_paid_at == paid_at
+
+    # Undo.
+    staff_client.post(SUPPLIER_PAID, {"order_numbers": [first.order_number], "paid": False}, format="json")
+    first.refresh_from_db()
+    assert first.supplier_paid_at is None
+
+
+def test_cancelled_orders_cannot_be_marked_paid(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    transition_status(order, OrderStatus.CANCELLED)
+    response = staff_client.post(SUPPLIER_PAID, {"order_numbers": [order.order_number], "paid": True}, format="json")
+    assert response.json()["data"]["changed"] == 0
+    assert staff_client.post(SUPPLIER_PAID, {"order_numbers": [], "paid": True}, format="json").status_code == 400
+    assert staff_client.post(SUPPLIER_PAID, {"order_numbers": ["x"]}, format="json").status_code == 400
+
+
+def test_a_delivered_order_has_settled_with_the_courier(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    delivered = _place(authenticated_client, costed_variant, address, shipping_setup)
+    for status in (OrderStatus.PROCESSING, OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.DELIVERED):
+        delivered = transition_status(delivered, status)
+    on_the_way = _place(authenticated_client, costed_variant, address, shipping_setup)
+    today = timezone.localdate().isoformat()
+
+    data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
+    assert data["courier_total"] == "170.00"
+    assert data["courier_settled"] == "85.00"
+    assert data["owed_courier"] == "85.00"
+    rows = {r["order_number"]: r for r in data["rows"]}
+    assert rows[delivered.order_number]["courier_settled"] is True
+    assert rows[on_the_way.order_number]["courier_settled"] is False
+    # Delivered does not mean the supplier is paid.
+    assert rows[delivered.order_number]["supplier_paid"] is False
+
+    detail = staff_client.get(f"/api/v1/admin-api/orders/{delivered.order_number}/").json()["data"]["accounting"]
+    assert detail["courier_settled"] is True and detail["supplier_paid"] is False
+
+
+def test_customers_cannot_mark_supplier_paid(authenticated_client):
+    assert authenticated_client.post(SUPPLIER_PAID, {"order_numbers": ["x"], "paid": True}, format="json").status_code in (401, 403)

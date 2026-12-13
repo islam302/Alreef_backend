@@ -119,6 +119,10 @@ class Order(BaseModel):
     # What the courier charges us for this order (apps.accounting), fixed when
     # it is placed so a later change to the rate does not rewrite old months.
     shipping_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # When we paid the supplier for this order's goods (apps.accounting).
+    # Null = still owed. The courier needs no flag: a delivered order is one
+    # the courier has settled.
+    supplier_paid_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     confirmed_at = models.DateTimeField(null=True, blank=True)
     shipped_at = models.DateTimeField(null=True, blank=True)

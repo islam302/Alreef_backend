@@ -91,6 +91,12 @@ def order_figures(order: Order, default_shipping: Decimal | None = None) -> dict
 
     return {
         "stage": stage,
+        # Settled with the supplier when we marked the goods paid; with the
+        # courier once the order is delivered (the courier has handed over
+        # the cash and kept its fee).
+        "supplier_paid": order.supplier_paid_at is not None,
+        "supplier_paid_at": order.supplier_paid_at,
+        "courier_settled": stage == "delivered",
         "revenue": _money(revenue),
         "product_cost": _money(product_cost),
         "shipping_cost": _money(shipping),
@@ -128,6 +134,10 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
         count += 1
         for key in ("revenue", "product_cost", "shipping_cost", "profit"):
             totals[key] += figures[key]
+        if figures["supplier_paid"]:
+            totals["supplier_paid"] += figures["product_cost"]
+        if figures["courier_settled"]:
+            totals["courier_settled"] += figures["shipping_cost"]
         stage = stages[figures["stage"]]
         stage["orders"] += 1
         stage["revenue"] += figures["revenue"]
@@ -140,7 +150,10 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
                 "created_at": order.created_at,
                 "status": order.status,
                 "customer_name": order.customer_name,
-                **{k: figures[k] for k in ("stage", "revenue", "product_cost", "shipping_cost", "profit")},
+                **{k: figures[k] for k in (
+                    "stage", "revenue", "product_cost", "shipping_cost", "profit",
+                    "supplier_paid", "supplier_paid_at", "courier_settled",
+                )},
                 "missing_cost": bool(figures["missing_costs"]),
             })
 
@@ -157,9 +170,14 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
         "shipping_cost_per_order": default_shipping,
         "orders": count,
         "revenue": _money(totals["revenue"]),
-        # What this period's orders owe: the supplier for the goods, the courier for delivery.
-        "owed_supplier": _money(totals["product_cost"]),
-        "owed_courier": _money(totals["shipping_cost"]),
+        # The supplier: the goods in this period's orders, what is paid, what is still owed.
+        "supplier_total": _money(totals["product_cost"]),
+        "supplier_paid": _money(totals["supplier_paid"]),
+        "owed_supplier": _money(totals["product_cost"] - totals["supplier_paid"]),
+        # The courier: settled for every delivered order; still open for the rest.
+        "courier_total": _money(totals["shipping_cost"]),
+        "courier_settled": _money(totals["courier_settled"]),
+        "owed_courier": _money(totals["shipping_cost"] - totals["courier_settled"]),
         "gross_profit": gross,
         "expenses": {"total": expenses_total, "by_category": by_category},
         "net_profit": _money(gross - expenses_total),
@@ -179,3 +197,15 @@ def as_json(value):
     if isinstance(value, (list, tuple)):
         return [as_json(v) for v in value]
     return value
+
+
+def mark_supplier_paid(order_numbers, paid: bool) -> int:
+    """Mark these orders' goods as paid to the supplier (or undo it). Returns how many changed.
+
+    Only orders that count (not pending, not cancelled) can be marked: the
+    others have no goods to pay for.
+    """
+    orders = Order.objects.filter(order_number__in=order_numbers).exclude(status__in=NOT_COUNTED)
+    if paid:
+        return orders.filter(supplier_paid_at__isnull=True).update(supplier_paid_at=timezone.now())
+    return orders.filter(supplier_paid_at__isnull=False).update(supplier_paid_at=None)

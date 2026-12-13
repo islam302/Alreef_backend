@@ -59,5 +59,6 @@ urlpatterns = [
     path("free-shipping/", views.AdminFreeShippingView.as_view(), name="free-shipping"),
     path("accounting/report/", accounting_views.AccountingReportView.as_view(), name="accounting-report"),
     path("accounting/settings/", accounting_views.AccountingSettingsView.as_view(), name="accounting-settings"),
+    path("accounting/supplier-paid/", accounting_views.SupplierPaidView.as_view(), name="accounting-supplier-paid"),
     path("", include(router.urls)),
 ]
