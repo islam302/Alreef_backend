@@ -891,3 +891,36 @@ class FreeShippingUpdateSerializer(serializers.Serializer):
         if {p.pk for p in attrs["products_on"]} & {p.pk for p in attrs["products_off"]}:
             raise serializers.ValidationError("A product cannot be switched on and off at once.")
         return attrs
+
+
+class OrderEditItemSerializer(serializers.Serializer):
+    variant_id = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=0, max_value=999)
+
+
+class OrderEditCustomerSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+
+
+class OrderEditAddressSerializer(serializers.Serializer):
+    governorate_id = serializers.IntegerField(min_value=1, required=False)
+    city_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    full_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    district = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    street = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    building = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    floor = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    apartment = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    landmark = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    notes = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
+class OrderEditSerializer(serializers.Serializer):
+    """The order's new lines (complete list), customer and/or address. `preview` computes without saving."""
+
+    items = OrderEditItemSerializer(many=True, required=False, max_length=50)
+    customer = OrderEditCustomerSerializer(required=False)
+    address = OrderEditAddressSerializer(required=False)
+    preview = serializers.BooleanField(required=False, default=False)

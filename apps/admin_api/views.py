@@ -31,6 +31,7 @@ from apps.admin_api.mixins import (
     ReadOnlyEnvelopeViewSet,
 )
 from apps.admin_api.serializers import (
+    OrderEditSerializer,
     FreeShippingSerializer,
     FreeShippingUpdateSerializer,
     AdminAuditLogSerializer,
@@ -252,6 +253,52 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
         order.save(update_fields=["notes"])
         self._audit(AuditAction.UPDATE, order, {"notes": order.notes})
         return success_response(AdminOrderDetailSerializer(order).data, message="Note saved.")
+
+    @extend_schema(request=OrderEditSerializer, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"], url_path="edit")
+    def edit(self, request, order_number=None):
+        """Change the order's items, customer or address before it ships
+        (apps.orders.editing). With `preview: true` nothing is saved: the
+        answer is the old and new totals, or why the edit cannot be made."""
+        from apps.accounting.services import as_json
+        from apps.orders.editing import edit_order
+
+        order = self.get_object()
+        serializer = OrderEditSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = edit_order(
+            order, items=data.get("items"), customer=data.get("customer"), address=data.get("address"),
+            edited_by=request.user, preview=data["preview"],
+        )
+        body = {"before": as_json(result["before"]), "after": as_json(result["after"]), "changes": result["changes"]}
+        if data["preview"]:
+            return success_response(body)
+        order = self.get_queryset().get(pk=order.pk)
+        body["order"] = AdminOrderDetailSerializer(order).data
+        return success_response(body, message="Order updated.")
+
+    @action(detail=False, methods=["get"], url_path="edit-options")
+    def edit_options(self, request):
+        """What an order can be changed to: every size on sale, with its price and free stock."""
+        from apps.catalog.models import ProductStatus
+
+        variants = (
+            ProductVariant.objects.select_related("product", "inventory_item")
+            .filter(is_active=True, product__published=True, product__status=ProductStatus.ACTIVE)
+            .order_by("product__name_ar", "sort_order", "id")
+        )
+        rows = []
+        for v in variants:
+            item = getattr(v, "inventory_item", None)
+            available = None
+            if item is not None and item.track_inventory:
+                available = item.available_quantity
+            rows.append({
+                "variant_id": v.pk, "product": v.product.name_ar or v.product.name_en, "size": v.name_suffix,
+                "sku": v.sku, "price": str(v.price.amount), "available": available,
+            })
+        return success_response({"variants": rows})
 
     @extend_schema(request=ShipmentWriteSerializer, responses=envelope(AdminOrderDetailSerializer, name="AdminOrderShipment"))
     @action(detail=True, methods=["post"], url_path="shipment")
