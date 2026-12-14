@@ -9,7 +9,7 @@ from apps.core.error_codes import ApplicationError
 from apps.inventory.services import reserve_stock
 from apps.orders.models import Order, OrderItem
 from apps.orders.services import generate_order_number
-from apps.shipping.services import get_quote_for_method
+from apps.shipping.services import get_quote_for_method, order_weight_kg
 from apps.subscriptions.models import (
     Subscription,
     SubscriptionSchedule,
@@ -66,7 +66,10 @@ def generate_order_for_subscription(subscription: Subscription) -> SubscriptionS
                 tax_total += line_total * rate
             line_data.append((item, unit_price, line_total))
 
-        quote = get_quote_for_method(governorate=subscription.address.governorate, method_id=subscription.shipping_method_id, subtotal=subtotal)
+        quote = get_quote_for_method(
+            governorate=subscription.address.governorate, method_id=subscription.shipping_method_id, subtotal=subtotal,
+            weight_kg=order_weight_kg((item.variant, item.quantity) for item in items),
+        )
         grand_total = subtotal + tax_total + quote.price
 
         order = Order.objects.create(

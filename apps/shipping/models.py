@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.core.validators import MinValueValidator
 from django.db import models
 from djmoney.models.fields import MoneyField
@@ -128,6 +130,12 @@ class ShippingRate(BaseModel):
     max_weight_kg = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True)
     min_order_amount = MoneyField(max_digits=10, decimal_places=2, default_currency="EGP", null=True, blank=True)
     free_shipping_threshold = MoneyField(max_digits=10, decimal_places=2, default_currency="EGP", null=True, blank=True)
+    # Heavy orders: base_price covers the first `weight_step_kg`, and every
+    # further step (or part of one) adds `weight_step_price`. Blank = no surcharge.
+    weight_step_kg = models.DecimalField(
+        max_digits=6, decimal_places=3, null=True, blank=True, validators=[MinValueValidator(Decimal("0.1"))],
+    )
+    weight_step_price = MoneyField(max_digits=10, decimal_places=2, default_currency="EGP", default=0)
     is_active = models.BooleanField(default=True)
 
     class Meta:

@@ -13,7 +13,7 @@ from apps.catalog.models import TaxCategory
 from apps.core.error_codes import ApplicationError, ErrorCodes
 from apps.core.money import quantize_money
 from apps.orders.models import Order, OrderItem, OrderStatus, PaymentMethodSnapshot
-from apps.shipping.services import get_quote_for_method
+from apps.shipping.services import get_quote_for_method, order_weight_kg
 
 logger = logging.getLogger(__name__)
 
@@ -219,7 +219,10 @@ def calculate_totals(
     # ship for free (and skip the COD delivery-option check below). The
     # serializers require >= 1; this keeps a 0 from any other caller priced.
     if shipping_method_id is not None:
-        quote = get_quote_for_method(governorate=address.governorate, method_id=shipping_method_id, subtotal=subtotal)
+        quote = get_quote_for_method(
+            governorate=address.governorate, method_id=shipping_method_id, subtotal=subtotal,
+            weight_kg=order_weight_kg((i.variant, i.quantity) for i in items),
+        )
         shipping_total = _zero(currency) if promo_free_shipping else quantize_money(quote.price)
         # Read off the same rate and the same `subtotal` the quote was priced
         # with, so "X away from free delivery" can never disagree with it.

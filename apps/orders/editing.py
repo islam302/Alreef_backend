@@ -300,7 +300,7 @@ def _reprice(order, lines, current, *, governorate, rewrite_lines: bool):
     from apps.checkout.services import _allocate_discounts, _zero, tax_rate_for_product
     from apps.promotions.services import _matches_scope, compute_promotions_for_items
     from apps.shipping.models import ShippingMethod
-    from apps.shipping.services import get_quote_for_method
+    from apps.shipping.services import get_quote_for_method, order_weight_kg
 
     currency = order.currency
     subtotal = quantize_money(sum((line.line_total for line in lines), start=_zero(currency)))
@@ -354,7 +354,10 @@ def _reprice(order, lines, current, *, governorate, rewrite_lines: bool):
     method = ShippingMethod.objects.filter(name=order.shipping_method_name).first() if order.shipping_method_name else None
     if method is not None and governorate is not None:
         try:
-            quote = get_quote_for_method(governorate=governorate, method_id=method.pk, subtotal=subtotal)
+            quote = get_quote_for_method(
+                governorate=governorate, method_id=method.pk, subtotal=subtotal,
+                weight_kg=order_weight_kg((line.variant, line.quantity) for line in lines),
+            )
             shipping_total = _zero(currency) if free_shipping else quantize_money(quote.price)
         except ApplicationError:
             # The new governorate is not served by this method: keep the fee and let staff decide.

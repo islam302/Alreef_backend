@@ -1,5 +1,6 @@
+import math
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.utils import timezone
@@ -84,8 +85,46 @@ def uniform_free_shipping_threshold() -> Money | None:
     return Money(amount, currency)
 
 
+def order_weight_kg(lines) -> Decimal:
+    """
+    Total weight of (variant, quantity) lines in kg. A size without its own
+    weight falls back to its product's; one with neither counts as nothing.
+    """
+    grams = 0
+    for variant, quantity in lines:
+        weight = variant.weight_grams or getattr(variant.product, "weight_grams", None) or 0
+        grams += weight * quantity
+    return Decimal(grams) / Decimal(1000)
+
+
+def _as_weight(value) -> Decimal | None:
+    """The weight a caller passed, or None when it is missing or not a sane number."""
+    if value in (None, ""):
+        return None
+    try:
+        weight = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if not weight.is_finite() or weight <= 0 or weight > 10000:
+        return None
+    return weight
+
+
+def weight_surcharge(rate: ShippingRate, weight_kg) -> Money:
+    """What a heavy order adds on top of `base_price`: one step price per started step after the first."""
+    currency = rate.base_price_currency
+    weight = _as_weight(weight_kg)
+    step = rate.weight_step_kg
+    price = rate.weight_step_price
+    if weight is None or not step or step <= 0 or price is None or not price.amount or weight <= step:
+        return Money(0, currency)
+    extra_steps = math.ceil((weight - step) / step)
+    return Money(price.amount * extra_steps, currency)
+
+
 def _price_for_rate(rate: ShippingRate, *, subtotal: Money, weight_kg: Decimal | None) -> Money:
     currency = rate.base_price_currency
+    weight_kg = _as_weight(weight_kg)
 
     if rate.free_shipping_threshold and subtotal >= rate.free_shipping_threshold:
         return Money(0, currency)
@@ -97,8 +136,8 @@ def _price_for_rate(rate: ShippingRate, *, subtotal: Money, weight_kg: Decimal |
         return rate.base_price + (rate.price_per_kg * weight_kg)
 
     # FLAT and PRICE_BASED both resolve to base_price; PRICE_BASED gating
-    # already happened via min_order_amount above.
-    return rate.base_price
+    # already happened via min_order_amount above. Heavy orders pay per step.
+    return rate.base_price + weight_surcharge(rate, weight_kg)
 
 
 # --------------------------------------------------------------------------
