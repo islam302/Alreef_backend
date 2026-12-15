@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.routers import APIRootView, DefaultRouter
 
 from apps.accounting import views as accounting_views
+from apps.campaigns import views as campaign_views
 from apps.admin_api import views
 
 app_name = "admin_api"
@@ -47,6 +48,9 @@ router.register("shipping/zones", views.AdminShippingZoneViewSet, basename="admi
 router.register("shipping/rates", views.AdminShippingRateViewSet, basename="admin-shipping-rate")
 router.register("shipping/methods", views.AdminShippingMethodViewSet, basename="admin-shipping-method")
 router.register("accounting/expenses", accounting_views.AccountingExpenseViewSet, basename="admin-accounting-expense")
+router.register("whatsapp/contacts", campaign_views.WhatsAppContactViewSet, basename="admin-whatsapp-contact")
+router.register("whatsapp/templates", campaign_views.WhatsAppTemplateViewSet, basename="admin-whatsapp-template")
+router.register("whatsapp/campaigns", campaign_views.CampaignViewSet, basename="admin-whatsapp-campaign")
 
 urlpatterns = [
     path("me/", views.AdminMeView.as_view(), name="me"),
@@ -60,5 +64,6 @@ urlpatterns = [
     path("accounting/report/", accounting_views.AccountingReportView.as_view(), name="accounting-report"),
     path("accounting/settings/", accounting_views.AccountingSettingsView.as_view(), name="accounting-settings"),
     path("accounting/supplier-paid/", accounting_views.SupplierPaidView.as_view(), name="accounting-supplier-paid"),
+    path("whatsapp/status/", campaign_views.WhatsAppStatusView.as_view(), name="whatsapp-status"),
     path("", include(router.urls)),
 ]

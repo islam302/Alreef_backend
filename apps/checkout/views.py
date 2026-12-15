@@ -154,6 +154,8 @@ class CheckoutCreateView(IdempotentRequestMixin, APIView):
         from apps.orders import attribution
 
         attribution.apply(order, data.get("attribution"))
+        if data.get("whatsapp_offers"):
+            _record_whatsapp_consent(order)
 
         # The browser's GA4 purchase is lost to blockers; this copy is not (deduplicated by order number).
         from apps.analytics import ga4
@@ -173,3 +175,19 @@ def _cart_or_empty_error(request):
     if cart is None:
         raise ApplicationError(ErrorCodes.CART_EMPTY, "Your cart is empty.")
     return cart
+
+
+def _record_whatsapp_consent(order):
+    """The customer agreed to offers on WhatsApp at checkout. Never fails the order."""
+    import logging
+
+    from apps.campaigns.models import ConsentSource
+    from apps.campaigns.services import record_consent
+
+    try:
+        record_consent(
+            phone=order.customer_phone, name=order.customer_name, user=order.user,
+            source=ConsentSource.CHECKOUT, note=f"وافق في الطلب {order.order_number}",
+        )
+    except Exception:  # noqa: BLE001 - an order must never fail over a marketing opt-in
+        logging.getLogger(__name__).exception("Could not record WhatsApp consent for %s", order.order_number)

@@ -74,6 +74,7 @@ LOCAL_APPS = [
     "apps.social_auth",
     "apps.chatbot",
     "apps.accounting",
+    "apps.campaigns",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -371,6 +372,7 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TASK_DEFAULT_QUEUE = "default"
 CELERY_TASK_ROUTES = {
     "apps.notifications.tasks.*": {"queue": "notifications"},
+    "apps.campaigns.tasks.*": {"queue": "notifications"},
     "apps.inventory.tasks.*": {"queue": "inventory"},
     "apps.analytics.tasks.*": {"queue": "analytics"},
     "apps.payments.tasks.*": {"queue": "payments"},
@@ -484,6 +486,11 @@ GA4_API_SECRET = config("GA4_API_SECRET", default="")
 WHATSAPP_PROVIDER = config("WHATSAPP_PROVIDER", default="console")  # console | meta_cloud_api
 WHATSAPP_PHONE_NUMBER_ID = config("WHATSAPP_PHONE_NUMBER_ID", default="")
 WHATSAPP_ACCESS_TOKEN = config("WHATSAPP_ACCESS_TOKEN", default="")
+# Campaigns (apps.campaigns): the WhatsApp Business Account that owns the
+# templates, and the Meta app id the Resumable Upload API needs for a
+# template's picture. Both are ids, not secrets.
+WHATSAPP_BUSINESS_ACCOUNT_ID = config("WHATSAPP_BUSINESS_ACCOUNT_ID", default="")
+WHATSAPP_APP_ID = config("WHATSAPP_APP_ID", default="")
 # Graph API version in the Cloud API URL. Meta retires a version about two years
 # after its release; move this forward before then.
 WHATSAPP_GRAPH_API_VERSION = config("WHATSAPP_GRAPH_API_VERSION", default="v24.0")
