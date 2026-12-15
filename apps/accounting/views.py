@@ -106,3 +106,39 @@ class SupplierPaidView(APIView):
             changes={"supplier_paid": paid, "orders": numbers, "changed": changed}, request=request,
         )
         return success_response({"changed": changed}, message="Saved.")
+
+
+class CourierCollectedSerializer(serializers.Serializer):
+    order_numbers = serializers.ListField(
+        child=serializers.CharField(max_length=30), allow_empty=False, max_length=500,
+    )
+    collected = serializers.BooleanField()
+
+
+@extend_schema(tags=["Admin"], responses={200: OpenApiTypes.OBJECT})
+class CourierDuesView(APIView):
+    """GET — every order of any date the courier has not settled yet, with what it holds for each."""
+
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        return success_response(services.as_json(services.courier_dues()))
+
+
+@extend_schema(tags=["Admin"], request=CourierCollectedSerializer, responses={200: OpenApiTypes.OBJECT})
+class CourierCollectedView(APIView):
+    """POST {order_numbers: [...], collected: true|false} — the courier's money for these orders arrived (or not)."""
+
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        serializer = CourierCollectedSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        numbers = list(dict.fromkeys(serializer.validated_data["order_numbers"]))
+        collected = serializer.validated_data["collected"]
+        changed = services.mark_courier_collected(numbers, collected)
+        record(
+            actor=request.user, action=AuditAction.UPDATE, model_name="Order", object_id="",
+            changes={"courier_collected": collected, "orders": numbers, "changed": changed}, request=request,
+        )
+        return success_response({"changed": changed}, message="Saved.")

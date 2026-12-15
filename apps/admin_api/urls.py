@@ -64,6 +64,8 @@ urlpatterns = [
     path("accounting/report/", accounting_views.AccountingReportView.as_view(), name="accounting-report"),
     path("accounting/settings/", accounting_views.AccountingSettingsView.as_view(), name="accounting-settings"),
     path("accounting/supplier-paid/", accounting_views.SupplierPaidView.as_view(), name="accounting-supplier-paid"),
+    path("accounting/courier-dues/", accounting_views.CourierDuesView.as_view(), name="accounting-courier-dues"),
+    path("accounting/courier-collected/", accounting_views.CourierCollectedView.as_view(), name="accounting-courier-collected"),
     path("whatsapp/status/", campaign_views.WhatsAppStatusView.as_view(), name="whatsapp-status"),
     path("", include(router.urls)),
 ]

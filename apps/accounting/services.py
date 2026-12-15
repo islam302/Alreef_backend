@@ -62,6 +62,28 @@ def _money(value) -> Decimal:
     return Decimal(value).quantize(Decimal("0.01"))
 
 
+PAID_STATES = {"captured", "partially_refunded", "refunded"}
+
+
+def deposit_paid(order: Order) -> Decimal:
+    """A COD order's deposit the shop already received (it is not the courier's to collect)."""
+    total = ZERO
+    for payment in order.payments.all():
+        if (payment.metadata or {}).get("role") == "deposit" and payment.status in PAID_STATES:
+            total += payment.amount.amount
+    return total
+
+
+def courier_cash(order: Order, stage: str) -> Decimal:
+    """What the courier took from the customer at the door for this order."""
+    if order.payment_method != "cod" or stage != "delivered":
+        return ZERO
+    return max(order.grand_total.amount - deposit_paid(order), ZERO)
+
+
+COLLECTIBLE = {"delivered", "returned"}
+
+
 def order_figures(order: Order, default_shipping: Decimal | None = None) -> dict:
     """The order's own books. `order.items` should be prefetched with their variants."""
     if default_shipping is None:
@@ -89,14 +111,20 @@ def order_figures(order: Order, default_shipping: Decimal | None = None) -> dict
         if not order.shipped_at:
             shipping = ZERO
 
+    cash = courier_cash(order, stage)
+    # What settling this order with the courier moves: the cash it collected
+    # less its fee. Negative when we owe it (a prepaid or returned order).
+    collectible = stage in COLLECTIBLE and not (stage == "returned" and shipping == ZERO)
     return {
         "stage": stage,
-        # Settled with the supplier when we marked the goods paid; with the
-        # courier once the order is delivered (the courier has handed over
-        # the cash and kept its fee).
         "supplier_paid": order.supplier_paid_at is not None,
         "supplier_paid_at": order.supplier_paid_at,
-        "courier_settled": stage == "delivered",
+        # Settled with the courier once we marked its money received.
+        "courier_settled": order.courier_collected_at is not None,
+        "courier_collected_at": order.courier_collected_at,
+        "courier_collectible": collectible,
+        "courier_cash": _money(cash),
+        "courier_net": _money(cash - shipping) if collectible else ZERO,
         "revenue": _money(revenue),
         "product_cost": _money(product_cost),
         "shipping_cost": _money(shipping),
@@ -115,7 +143,7 @@ def _orders(date_from: dt.date, date_to: dt.date):
     return (
         Order.objects.filter(created_at__date__gte=date_from, created_at__date__lte=date_to)
         .exclude(status__in=NOT_COUNTED)
-        .prefetch_related("items__variant")
+        .prefetch_related("items__variant", "payments")
         .order_by("-created_at")
     )
 
@@ -138,6 +166,8 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
             totals["supplier_paid"] += figures["product_cost"]
         if figures["courier_settled"]:
             totals["courier_settled"] += figures["shipping_cost"]
+        elif figures["courier_collectible"]:
+            totals["courier_due"] += figures["courier_net"]
         stage = stages[figures["stage"]]
         stage["orders"] += 1
         stage["revenue"] += figures["revenue"]
@@ -152,7 +182,8 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
                 "customer_name": order.customer_name,
                 **{k: figures[k] for k in (
                     "stage", "revenue", "product_cost", "shipping_cost", "profit",
-                    "supplier_paid", "supplier_paid_at", "courier_settled",
+                    "supplier_paid", "supplier_paid_at", "courier_settled", "courier_collected_at",
+                    "courier_collectible", "courier_cash", "courier_net",
                 )},
                 "missing_cost": bool(figures["missing_costs"]),
             })
@@ -174,10 +205,12 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
         "supplier_total": _money(totals["product_cost"]),
         "supplier_paid": _money(totals["supplier_paid"]),
         "owed_supplier": _money(totals["product_cost"] - totals["supplier_paid"]),
-        # The courier: settled for every delivered order; still open for the rest.
+        # The courier's fees: settled once we marked its money received.
         "courier_total": _money(totals["shipping_cost"]),
         "courier_settled": _money(totals["courier_settled"]),
         "owed_courier": _money(totals["shipping_cost"] - totals["courier_settled"]),
+        # What the courier still holds for this period's delivered orders, net of its fees.
+        "courier_due": _money(totals["courier_due"]),
         "gross_profit": gross,
         "expenses": {"total": expenses_total, "by_category": by_category},
         "net_profit": _money(gross - expenses_total),
@@ -209,3 +242,55 @@ def mark_supplier_paid(order_numbers, paid: bool) -> int:
     if paid:
         return orders.filter(supplier_paid_at__isnull=True).update(supplier_paid_at=timezone.now())
     return orders.filter(supplier_paid_at__isnull=False).update(supplier_paid_at=None)
+
+
+def courier_dues() -> dict:
+    """
+    Every order, of any date, the courier has not settled yet: delivered
+    (it holds the cash) or returned after shipping (we owe it the fee).
+    Oldest first, the order a courier's statement lists them in.
+    """
+    default_shipping = AccountingSettings.load().shipping_cost_per_order
+    orders = (
+        Order.objects.filter(courier_collected_at__isnull=True, status__in=DELIVERED | CAME_BACK)
+        .prefetch_related("items__variant", "payments")
+        .order_by("created_at")
+    )
+    rows, total, cash = [], ZERO, ZERO
+    for order in orders[:MAX_ROWS]:
+        figures = order_figures(order, default_shipping)
+        if not figures["courier_collectible"]:
+            continue
+        total += figures["courier_net"]
+        cash += figures["courier_cash"]
+        rows.append({
+            "order_number": order.order_number,
+            "created_at": order.created_at,
+            "delivered_at": order.delivered_at,
+            "status": order.status,
+            "customer_name": order.customer_name,
+            "payment_method": order.payment_method,
+            "courier_cash": figures["courier_cash"],
+            "shipping_cost": figures["shipping_cost"],
+            "courier_net": figures["courier_net"],
+        })
+    last = Order.objects.filter(courier_collected_at__isnull=False).order_by("-courier_collected_at").first()
+    return {
+        "orders": len(rows),
+        "cash": _money(cash),
+        "total": _money(total),
+        "rows": rows,
+        "last_collected_at": last.courier_collected_at if last else None,
+    }
+
+
+def mark_courier_collected(order_numbers, collected: bool) -> int:
+    """Mark the courier's money for these orders as received (or undo it). Returns how many changed.
+
+    Only delivered or returned orders can be settled: for one still on the
+    way the courier holds nothing yet.
+    """
+    orders = Order.objects.filter(order_number__in=order_numbers, status__in=DELIVERED | CAME_BACK)
+    if collected:
+        return orders.filter(courier_collected_at__isnull=True).update(courier_collected_at=timezone.now())
+    return orders.filter(courier_collected_at__isnull=False).update(courier_collected_at=None)

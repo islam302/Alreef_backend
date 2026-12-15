@@ -189,25 +189,74 @@ def test_cancelled_orders_cannot_be_marked_paid(authenticated_client, staff_clie
     assert staff_client.post(SUPPLIER_PAID, {"order_numbers": ["x"]}, format="json").status_code == 400
 
 
-def test_a_delivered_order_has_settled_with_the_courier(authenticated_client, staff_client, costed_variant, address, shipping_setup):
-    delivered = _place(authenticated_client, costed_variant, address, shipping_setup)
+COURIER_DUES = "/api/v1/admin-api/accounting/courier-dues/"
+COURIER_COLLECTED = "/api/v1/admin-api/accounting/courier-collected/"
+
+
+def _deliver(order):
     for status in (OrderStatus.PROCESSING, OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.DELIVERED):
-        delivered = transition_status(delivered, status)
+        order = transition_status(order, status)
+    return order
+
+
+def test_courier_holds_the_cash_until_marked_collected(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    delivered = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
     on_the_way = _place(authenticated_client, costed_variant, address, shipping_setup)
     today = timezone.localdate().isoformat()
+    cash = delivered.grand_total.amount
+    net = cash - Decimal("85.00")
 
     data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
-    assert data["courier_total"] == "170.00"
-    assert data["courier_settled"] == "85.00"
-    assert data["owed_courier"] == "85.00"
+    # Delivered is not collected: the courier still holds the money.
+    assert data["courier_settled"] == "0.00" and data["courier_due"] == str(net)
     rows = {r["order_number"]: r for r in data["rows"]}
-    assert rows[delivered.order_number]["courier_settled"] is True
-    assert rows[on_the_way.order_number]["courier_settled"] is False
-    # Delivered does not mean the supplier is paid.
-    assert rows[delivered.order_number]["supplier_paid"] is False
+    assert rows[delivered.order_number]["courier_settled"] is False
+    assert rows[delivered.order_number]["courier_cash"] == str(cash)
+    assert rows[on_the_way.order_number]["courier_collectible"] is False
 
+    dues = staff_client.get(COURIER_DUES).json()["data"]
+    assert [r["order_number"] for r in dues["rows"]] == [delivered.order_number]  # on the way: nothing to collect yet
+    assert dues["total"] == str(net) and dues["cash"] == str(cash)
+
+    # Mark it collected (an order still on the way is ignored).
+    response = staff_client.post(COURIER_COLLECTED, {"order_numbers": [delivered.order_number, on_the_way.order_number], "collected": True}, format="json")
+    assert response.json()["data"]["changed"] == 1
+    assert staff_client.get(COURIER_DUES).json()["data"]["rows"] == []
+    data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
+    assert data["courier_settled"] == "85.00" and data["courier_due"] == "0.00"
+    assert {r["order_number"]: r for r in data["rows"]}[delivered.order_number]["supplier_paid"] is False
     detail = staff_client.get(f"/api/v1/admin-api/orders/{delivered.order_number}/").json()["data"]["accounting"]
-    assert detail["courier_settled"] is True and detail["supplier_paid"] is False
+    assert detail["courier_settled"] is True and detail["courier_collected_at"]
+
+    # And undo.
+    staff_client.post(COURIER_COLLECTED, {"order_numbers": [delivered.order_number], "collected": False}, format="json")
+    assert len(staff_client.get(COURIER_DUES).json()["data"]["rows"]) == 1
+
+
+def test_deposit_is_not_the_couriers_to_collect(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    from apps.payments.models import Payment
+
+    order = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
+    payment = Payment.objects.filter(order=order).first()
+    Payment.objects.create(
+        order=order, provider=payment.provider, method="mobile_wallet", amount=Decimal("100.00"),
+        status="captured", metadata={"role": "deposit"},
+    )
+    row = staff_client.get(COURIER_DUES).json()["data"]["rows"][0]
+    assert row["courier_cash"] == str(order.grand_total.amount - Decimal("100.00"))
+
+
+def test_a_returned_shipped_order_means_we_owe_the_courier_its_fee(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    Order.objects.filter(pk=order.pk).update(status=OrderStatus.RETURNED, shipped_at=timezone.now())
+    row = staff_client.get(COURIER_DUES).json()["data"]["rows"][0]
+    assert row["courier_cash"] == "0.00" and row["courier_net"] == "-85.00"
+
+
+def test_courier_endpoints_are_staff_only(api_client, authenticated_client):
+    for client in (api_client, authenticated_client):
+        assert client.get(COURIER_DUES).status_code in (401, 403)
+        assert client.post(COURIER_COLLECTED, {"order_numbers": ["x"], "collected": True}, format="json").status_code in (401, 403)
 
 
 def test_customers_cannot_mark_supplier_paid(authenticated_client):
