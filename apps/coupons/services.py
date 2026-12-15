@@ -79,10 +79,34 @@ def _check_first_order_only(coupon: Coupon, user, phone: str = ""):
         raise ApplicationError(ErrorCodes.COUPON_USAGE_LIMIT_REACHED, "The welcome offer is for a first order only.")
 
 
+def is_offer(item) -> bool:
+    """
+    An offer already carries its own discount, so a coupon does not stack on
+    top of it. An offer is what the store lists under العروض: anything sold
+    below its "was" price (the product's or the chosen size's), plus anything
+    filed under the `offers` category.
+    """
+    from apps.catalog.filters import OFFERS_SLUG
+
+    variant = item.variant
+    product = variant.product
+    for priced in (variant, product):
+        was = getattr(priced, "compare_at_price", None)
+        if was is not None and priced.price is not None and priced.price < was:
+            return True
+    category = product.category
+    while category is not None:
+        if category.slug == OFFERS_SLUG:
+            return True
+        category = category.parent
+    return False
+
+
 def _applicable_items(coupon: Coupon, items):
-    """items: iterable of objects with `.variant.product` and `.line_total`."""
+    """items: iterable of objects with `.variant.product` and `.line_total`. Offers never count."""
+    items = [item for item in items if not is_offer(item)]
     if not coupon.is_scoped:
-        return list(items)
+        return items
     product_ids = set(coupon.products.values_list("id", flat=True))
     category_ids = set(coupon.categories.values_list("id", flat=True))
     brand_ids = set(coupon.brands.values_list("id", flat=True))
@@ -113,8 +137,13 @@ def validate_coupon_for_cart(*, code: str, cart, user=None, phone: str = "") -> 
             f"This coupon requires a minimum order of {coupon.minimum_order_amount}.",
         )
 
-    if coupon.is_scoped and not _applicable_items(coupon, items):
-        raise ApplicationError(ErrorCodes.COUPON_NOT_APPLICABLE, "This coupon does not apply to any items in your cart.")
+    # Free shipping is not a price cut, so an unscoped one is fine on an offer.
+    needs_items = coupon.is_scoped or coupon.discount_type != CouponDiscountType.FREE_SHIPPING
+    if needs_items and not _applicable_items(coupon, items):
+        raise ApplicationError(
+            ErrorCodes.COUPON_NOT_APPLICABLE,
+            "الكود ده مش بيتطبق على العروض ولا على المنتجات اللي في السلة.",
+        )
 
     return coupon
 
@@ -122,7 +151,7 @@ def validate_coupon_for_cart(*, code: str, cart, user=None, phone: str = "") -> 
 def compute_discount(*, coupon: Coupon, items, subtotal: Money) -> Money:
     """Returns the discount amount (not free-shipping — that's handled by checkout's shipping step)."""
     applicable = _applicable_items(coupon, items)
-    applicable_subtotal = sum((i.line_total for i in applicable), start=Money(0, subtotal.currency)) if coupon.is_scoped else subtotal
+    applicable_subtotal = sum((i.line_total for i in applicable), start=Money(0, subtotal.currency))
 
     if coupon.discount_type == CouponDiscountType.FREE_SHIPPING:
         return Money(0, subtotal.currency)
