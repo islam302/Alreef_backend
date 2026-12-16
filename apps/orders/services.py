@@ -279,6 +279,63 @@ def cancel_order(order: Order, *, reason: str, cancelled_by=None) -> Order:
     return order
 
 
+#: Where a parcel can be when the courier brings it back undelivered.
+CAME_BACK_FROM = {OrderStatus.SHIPPED, OrderStatus.OUT_FOR_DELIVERY}
+
+
+@transaction.atomic
+def mark_came_back(order: Order, *, note: str = "", changed_by=None) -> Order:
+    """
+    The courier brought the parcel back: refused at the door, nobody home, a
+    wrong number. Not a customer return (nothing was delivered), so there is no
+    return request and no refund of goods; the order is closed as returned.
+
+    The jars go back on the shelf, the coupon use is given back, cash on
+    delivery that was never collected is closed, and points come off. A COD
+    deposit is kept (the customer was told so before ordering); any other money
+    already paid is flagged for a refund decision. The shipping the courier
+    still charges shows in the accounts, because a returned order counts its
+    shipping as a cost.
+    """
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if order.status not in CAME_BACK_FROM:
+        raise ApplicationError(
+            ErrorCodes.ORDER_INVALID_TRANSITION,
+            "الطلب لازم يكون اتشحن أو مع المندوب عشان تسجّل إنه رجع.",
+        )
+    reason = (note or "").strip()[:500]
+    label = f"رجع من شركة الشحن{': ' + reason if reason else ''}"
+
+    from apps.inventory.models import StockReservation, StockReservationStatus
+    from apps.inventory.services import release_reservation
+
+    for reservation in StockReservation.objects.filter(order=order, status=StockReservationStatus.ACTIVE):
+        release_reservation(reservation)
+    _restock_consumed(order)
+
+    from apps.coupons.services import release_usage
+
+    release_usage(order=order)
+
+    order = transition_status(order, OrderStatus.RETURN_REQUESTED, changed_by=changed_by, note=label)
+    order = transition_status(order, OrderStatus.RETURNED, changed_by=changed_by, note=label)
+
+    from apps.payments import state as payment_state
+    from apps.payments.services import _flag_for_refund, cancel_open_manual_payments
+
+    cancel_open_manual_payments(order, reason=label)
+    for payment in order.payments.filter(status__in=payment_state.SETTLED):
+        if payment.provider == "cod" or payment.metadata.get("role") == "deposit":
+            continue
+        if not payment.metadata.get("needs_refund"):
+            _flag_for_refund(payment, "Order came back from the courier after it was paid.")
+
+    from apps.loyalty.services import reverse_points_for_order
+
+    reverse_points_for_order(order, note=f"Reversed: order {order.order_number} came back")
+    return order
+
+
 def _restock_consumed(order: Order) -> None:
     """
     Put back what a confirmed order had already taken from the shelf.

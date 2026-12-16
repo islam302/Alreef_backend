@@ -244,6 +244,19 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
         order = self.get_queryset().get(pk=order.pk)
         return success_response(AdminOrderDetailSerializer(order).data, message="Order cancelled.")
 
+    @action(detail=True, methods=["post"], url_path="came-back")
+    def came_back(self, request, order_number=None):
+        """The courier brought the parcel back undelivered (apps.orders.services.mark_came_back)."""
+        from apps.orders.services import mark_came_back
+
+        order = self.get_object()
+        note = request.data.get("note", "") if isinstance(request.data, dict) else ""
+        if not isinstance(note, str) or len(note) > 500:
+            raise ApplicationError(ErrorCodes.VALIDATION_ERROR, "note must be text of at most 500 characters.")
+        order = mark_came_back(order, note=note, changed_by=request.user)
+        order = self.get_queryset().get(pk=order.pk)
+        return success_response(AdminOrderDetailSerializer(order).data, message="Order marked as came back.")
+
     @action(detail=True, methods=["patch"], url_path="notes")
     def set_notes(self, request, order_number=None):
         order = self.get_object()
