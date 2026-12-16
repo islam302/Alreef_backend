@@ -186,3 +186,31 @@ def test_links_use_the_canonical_storefront_host_when_set(api_client, catalogue,
     settings.CANONICAL_STOREFRONT_URL = "https://www.shop.example.test"
     items = _feed(api_client)
     assert items["SIDR-250G"].findtext("link") == "https://www.shop.example.test/product/mountain-sidr?size=250"
+
+
+@pytest.mark.parametrize(
+    "name, slug, category, honey",
+    [
+        ("عسل نوارة البرسيم", "asl-nwara-albrsym", "flower-honey", True),
+        ("برواز شمع عسل كامل", "brwaz-shma-asl-kaml", "bee-products", True),
+        ("٢ كيلو برسيم", "clover-2kg-offer", "offers", True),
+        ("جرّب الريف", "try-alreef-offer", "offers", True),
+        ("عرض العيلة", "family-offer", "honey", True),
+        ("عرض العريس", "groom-offer", "honey", True),
+        ("المختوم الفلسطيني", "palestinian-makhtoum", "mixtures", True),
+        ("عسل أسود", "black-honey", "honey", False),
+        ("زيت زيتون سيناوي بكر ممتاز", "sinai-extra-virgin-olive-oil", "honey", False),
+        ("أشواجندا", "ashwagandha", "honey", False),
+        ("حبوب لقاح", "bee-pollen", "bee-products", False),
+    ],
+)
+def test_honey_category_covers_bundles_and_mixes_but_not_molasses(name, slug, category, honey):
+    from types import SimpleNamespace
+
+    from apps.catalog.feeds import GOOGLE_PRODUCT_CATEGORY, _google_category, _is_honey
+
+    product = SimpleNamespace(name_ar=name, slug=slug, category=SimpleNamespace(slug=category))
+    assert _is_honey(product) is honey
+    assert (_google_category(product) == GOOGLE_PRODUCT_CATEGORY) is honey
+    if name == "عسل أسود":
+        assert _google_category(product) == ""

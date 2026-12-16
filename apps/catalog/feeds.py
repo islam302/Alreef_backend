@@ -129,14 +129,37 @@ def _images_for(product, variant):
     return sorted(images, key=key)
 
 
+# Names with «عسل» that are not bee honey: «عسل أسود» is sugar-cane molasses.
+# Oil and ashwagandha sit in the «honey» category but are not honey either.
+NOT_HONEY_WORDS = ("زيت", "عسل أسود", "عسل اسود", "أشواج", "اشواج")
+# Words that make a bundle a honey bundle when its name has no «عسل»
+# («٢ كيلو برسيم»).
+HONEY_WORDS = ("عسل", "شمع", "برسيم", "موالح", "سدر")
+# Categories that hold honey mixes and honey bundles («المختوم الفلسطيني»).
+HONEY_MIX_CATEGORIES = {"offers", "mixtures"}
+
+
+def _is_bundle(product) -> bool:
+    """An offer sold as one product. Some sit under «honey» rather than
+    «offers» («عرض العريس», «عرض العيلة»), so the name and slug count too."""
+    name = (product.name_ar or "").strip()
+    return name.startswith("عرض") or (product.slug or "").endswith("-offer")
+
+
 def _is_honey(product) -> bool:
     name = product.name_ar or ""
-    return ("عسل" in name or "شمع" in name) and "زيت" not in name
+    if any(word in name for word in NOT_HONEY_WORDS):
+        return False
+    if any(word in name for word in HONEY_WORDS):
+        return True
+    category = getattr(product, "category", None)
+    return getattr(category, "slug", "") in HONEY_MIX_CATEGORIES or _is_bundle(product)
 
 
 def _google_category(product) -> str:
-    """Honey's node for honey and comb, cooking oils for oil, else none:
-    a wrong node hurts more than a missing one (Google infers it)."""
+    """Honey's node for honey, comb, honey mixes and honey bundles, cooking
+    oils for oil, else none («عسل أسود» included): a wrong node hurts more
+    than a missing one (Google infers it)."""
     if _is_honey(product):
         return GOOGLE_PRODUCT_CATEGORY
     if "زيت" in (product.name_ar or ""):
