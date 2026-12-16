@@ -156,7 +156,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     category = CategoryListSerializer(read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     videos = ProductVideoSerializer(many=True, read_only=True)
-    variants = ProductVariantSerializer(many=True, read_only=True)
+    variants = serializers.SerializerMethodField()
     attributes = AttributeValueSerializer(source="attribute_values", many=True, read_only=True)
     bundle_items = BundleItemSerializer(many=True, read_only=True)
     computed_badges = serializers.SerializerMethodField()
@@ -171,6 +171,14 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "images", "videos", "variants", "attributes", "bundle_items", "seo_title", "seo_description",
             "sold_count",
         ]
+
+    @extend_schema_field(ProductVariantSerializer(many=True))
+    def get_variants(self, obj):
+        # A size switched off in the dashboard is off the shelf: it must not be
+        # offered on the page, in the schema or in the price guides.
+        # Filtered in Python so the view's prefetch still serves it.
+        active = [v for v in obj.variants.all() if v.is_active]
+        return ProductVariantSerializer(active, many=True, context=self.context).data
 
     def get_computed_badges(self, obj) -> list[str]:
         return ProductListSerializer().get_computed_badges(obj)
