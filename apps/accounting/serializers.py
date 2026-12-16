@@ -15,4 +15,4 @@ class ExpenseSerializer(serializers.ModelSerializer):
 class AccountingSettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = AccountingSettings
-        fields = ["shipping_cost_per_order"]
+        fields = ["shipping_cost_per_order", "return_cost_per_order"]

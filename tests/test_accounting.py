@@ -76,11 +76,11 @@ def test_stages(authenticated_client, costed_variant, address, shipping_setup):
     delivered = services.order_figures(order)
     assert delivered["stage"] == "delivered" and delivered["revenue"] == order.grand_total.amount
 
-    # Came back after shipping: no sale, goods back, courier still paid.
+    # Came back after shipping: no sale, goods back, courier paid its return fee.
     order.status = OrderStatus.RETURNED
     returned = services.order_figures(order)
     assert returned == {**returned, "stage": "returned", "revenue": Decimal("0.00"), "product_cost": Decimal("0.00"),
-                        "shipping_cost": Decimal("85.00"), "profit": Decimal("-85.00")}
+                        "shipping_cost": Decimal("40.00"), "profit": Decimal("-40.00")}
 
     order.status = OrderStatus.CANCELLED
     assert services.order_figures(order)["profit"] == Decimal("0.00")
@@ -250,7 +250,17 @@ def test_a_returned_shipped_order_means_we_owe_the_courier_its_fee(authenticated
     order = _place(authenticated_client, costed_variant, address, shipping_setup)
     Order.objects.filter(pk=order.pk).update(status=OrderStatus.RETURNED, shipped_at=timezone.now())
     row = staff_client.get(COURIER_DUES).json()["data"]["rows"][0]
-    assert row["courier_cash"] == "0.00" and row["courier_net"] == "-85.00"
+    assert row["courier_cash"] == "0.00" and row["courier_net"] == "-40.00"
+
+
+def test_the_return_fee_is_a_setting(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    assert staff_client.get(SETTINGS).json()["data"]["return_cost_per_order"] == "40.00"
+    assert staff_client.patch(SETTINGS, {"return_cost_per_order": "50"}, format="json").status_code == 200
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    Order.objects.filter(pk=order.pk).update(status=OrderStatus.RETURNED, shipped_at=timezone.now())
+    order.refresh_from_db()
+    assert services.order_figures(order)["shipping_cost"] == Decimal("50.00")
+    assert staff_client.patch(SETTINGS, {"return_cost_per_order": "-1"}, format="json").status_code == 400
 
 
 def test_courier_endpoints_are_staff_only(api_client, authenticated_client):

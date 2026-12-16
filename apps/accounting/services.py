@@ -84,10 +84,14 @@ def courier_cash(order: Order, stage: str) -> Decimal:
 COLLECTIBLE = {"delivered", "returned"}
 
 
-def order_figures(order: Order, default_shipping: Decimal | None = None) -> dict:
+def order_figures(order: Order, default_shipping: Decimal | None = None, return_cost: Decimal | None = None) -> dict:
     """The order's own books. `order.items` should be prefetched with their variants."""
-    if default_shipping is None:
-        default_shipping = AccountingSettings.load().shipping_cost_per_order
+    if default_shipping is None or return_cost is None:
+        settings = AccountingSettings.load()
+        if default_shipping is None:
+            default_shipping = settings.shipping_cost_per_order
+        if return_cost is None:
+            return_cost = settings.return_cost_per_order
     stage = stage_of(order.status)
 
     product_cost = ZERO
@@ -108,8 +112,9 @@ def order_figures(order: Order, default_shipping: Decimal | None = None) -> dict
         revenue = product_cost = shipping = ZERO
     elif stage == "returned":
         revenue = product_cost = ZERO
-        if not order.shipped_at:
-            shipping = ZERO
+        # The courier charges its return fee, not the delivery price, for a
+        # parcel it brings back; nothing at all if it never left the shop.
+        shipping = Decimal(return_cost) if order.shipped_at else ZERO
 
     cash = courier_cash(order, stage)
     # What settling this order with the courier moves: the cash it collected
@@ -149,7 +154,8 @@ def _orders(date_from: dt.date, date_to: dt.date):
 
 
 def period_report(date_from: dt.date, date_to: dt.date) -> dict:
-    default_shipping = AccountingSettings.load().shipping_cost_per_order
+    settings = AccountingSettings.load()
+    default_shipping, return_cost = settings.shipping_cost_per_order, settings.return_cost_per_order
 
     totals = defaultdict(lambda: ZERO)
     stages = {s: {"orders": 0, "revenue": ZERO, "profit": ZERO} for s in ("delivered", "in_progress", "returned")}
@@ -158,7 +164,7 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
     count = 0
 
     for order in _orders(date_from, date_to).iterator(chunk_size=200):
-        figures = order_figures(order, default_shipping)
+        figures = order_figures(order, default_shipping, return_cost)
         count += 1
         for key in ("revenue", "product_cost", "shipping_cost", "profit"):
             totals[key] += figures[key]
@@ -199,6 +205,7 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
         "date_from": date_from,
         "date_to": date_to,
         "shipping_cost_per_order": default_shipping,
+        "return_cost_per_order": return_cost,
         "orders": count,
         "revenue": _money(totals["revenue"]),
         # The supplier: the goods in this period's orders, what is paid, what is still owed.
@@ -250,7 +257,8 @@ def courier_dues() -> dict:
     (it holds the cash) or returned after shipping (we owe it the fee).
     Oldest first, the order a courier's statement lists them in.
     """
-    default_shipping = AccountingSettings.load().shipping_cost_per_order
+    settings = AccountingSettings.load()
+    default_shipping, return_cost = settings.shipping_cost_per_order, settings.return_cost_per_order
     orders = (
         Order.objects.filter(courier_collected_at__isnull=True, status__in=DELIVERED | CAME_BACK)
         .prefetch_related("items__variant", "payments")
@@ -258,7 +266,7 @@ def courier_dues() -> dict:
     )
     rows, total, cash = [], ZERO, ZERO
     for order in orders[:MAX_ROWS]:
-        figures = order_figures(order, default_shipping)
+        figures = order_figures(order, default_shipping, return_cost)
         if not figures["courier_collectible"]:
             continue
         total += figures["courier_net"]

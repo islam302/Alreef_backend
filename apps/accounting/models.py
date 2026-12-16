@@ -17,10 +17,14 @@ from apps.core.models import BaseModel
 
 
 class AccountingSettings(BaseModel):
-    """One row. What the courier charges us for each order we ship."""
+    """One row. What the courier charges us for each order we ship, and for one it brings back."""
 
     shipping_cost_per_order = models.DecimalField(
         max_digits=10, decimal_places=2, default=Decimal("85.00"), validators=[MinValueValidator(0)],
+    )
+    #: What the courier charges for a parcel it brings back undelivered.
+    return_cost_per_order = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("40.00"), validators=[MinValueValidator(0)],
     )
 
     class Meta:
