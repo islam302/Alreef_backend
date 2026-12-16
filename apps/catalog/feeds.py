@@ -31,7 +31,7 @@ G_NS = "http://base.google.com/ns/1.0"
 ET.register_namespace("g", G_NS)
 
 FEED_CACHE_SECONDS = 30 * 60
-FEED_CACHE_KEY = "feeds:google-merchant:v2:{host}"
+FEED_CACHE_KEY = "feeds:google-merchant:v3:{host}"
 
 BRAND = "الريف"
 SHOP_DESCRIPTION = "عسل نحل طبيعي ومنتجات النحل من الريف"
@@ -39,6 +39,14 @@ SHOP_DESCRIPTION = "عسل نحل طبيعي ومنتجات النحل من ال
 # full path as well as the numeric id, and the text cannot point at the wrong
 # node.
 GOOGLE_PRODUCT_CATEGORY = "Food, Beverages & Tobacco > Food Items > Condiments & Sauces > Honey"
+OIL_PRODUCT_CATEGORY = "Food, Beverages & Tobacco > Food Items > Cooking & Baking Ingredients > Cooking Oils"
+# A description shorter than this is padded with the facts the product page
+# states anyway (size, delivery, the under-one-year honey note), because
+# Merchant Center flags thin descriptions as missing details and shows the
+# item less.
+THIN_DESCRIPTION = 120
+DELIVERY_LINE = "توصيل لكل محافظات مصر، والدفع عند الاستلام متاح."
+INFANT_NOTE = "العسل مش مناسب للأطفال أقل من سنة."
 SHIPPING_COUNTRY = "EG"
 
 MAX_TITLE = 150
@@ -121,6 +129,37 @@ def _images_for(product, variant):
     return sorted(images, key=key)
 
 
+def _is_honey(product) -> bool:
+    name = product.name_ar or ""
+    return ("عسل" in name or "شمع" in name) and "زيت" not in name
+
+
+def _google_category(product) -> str:
+    """Honey's node for honey and comb, cooking oils for oil, else none:
+    a wrong node hurts more than a missing one (Google infers it)."""
+    if _is_honey(product):
+        return GOOGLE_PRODUCT_CATEGORY
+    if "زيت" in (product.name_ar or ""):
+        return OIL_PRODUCT_CATEGORY
+    return ""
+
+
+def _description(product, own: str, label: str) -> str:
+    """The shop's own text, padded with page facts only when it is thin."""
+    if len(own) >= THIN_DESCRIPTION:
+        return own
+    lead = (own or product.name_ar or "").strip()
+    if lead and lead[-1] not in ".!؟?":
+        lead += "."
+    parts = [lead]
+    if label:
+        parts.append(f"العبوة: {label}.")
+    parts.append(DELIVERY_LINE)
+    if _is_honey(product):
+        parts.append(INFANT_NOTE)
+    return " ".join(p.strip() for p in parts if p and p.strip())
+
+
 def _category_path(category) -> str:
     if category is None:
         return ""
@@ -143,7 +182,8 @@ def build_feed(request) -> bytes:
             key=lambda v: (v.sort_order, v.pk),
         )
         many_sizes = len(variants) > 1
-        description = _clean(strip_tags(product.description or product.short_description or product.name_ar))
+        own = _clean(strip_tags(product.description or product.seo_description or product.short_description or ""))
+        google_category = _google_category(product)
         if product.category_id not in category_paths:
             category_paths[product.category_id] = _category_path(product.category)
 
@@ -161,7 +201,7 @@ def build_feed(request) -> bytes:
             _g(item, "id", variant.sku)
             _g(item, "item_group_id", product.sku or product.pk)
             ET.SubElement(item, "title").text = _clean(title)[:MAX_TITLE]
-            ET.SubElement(item, "description").text = description[:MAX_DESCRIPTION]
+            ET.SubElement(item, "description").text = _clean(_description(product, own, _size_label(variant)))[:MAX_DESCRIPTION]
             ET.SubElement(item, "link").text = canonical_storefront_url(f"/product/{product.slug}", **query)
             _g(item, "image_link", request.build_absolute_uri(images[0].image.url))
             for extra in images[1 : 1 + MAX_ADDITIONAL_IMAGES]:
@@ -179,11 +219,15 @@ def build_feed(request) -> bytes:
 
             _g(item, "brand", BRAND)
             _g(item, "condition", "new")
-            _g(item, "google_product_category", GOOGLE_PRODUCT_CATEGORY)
+            if google_category:
+                _g(item, "google_product_category", google_category)
             if category_paths[product.category_id]:
                 _g(item, "product_type", category_paths[product.category_id])
             if variant.weight_grams:
                 _g(item, "product_weight", f"{variant.weight_grams} g")
+            size = _size_label(variant)
+            if size:
+                _g(item, "size", size)
             if shipping_price:
                 shipping = _g(item, "shipping", "")
                 _g(shipping, "country", SHIPPING_COUNTRY)
