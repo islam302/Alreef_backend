@@ -431,8 +431,25 @@ def deposit_routes() -> list:
     return routes
 
 
+def cod_deposit_min_order():
+    """Products value (after discounts) from which a deposit is asked for, as a Decimal; 0 = always."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        amount = Decimal(str(provider_config("COD").get("DEPOSIT_MIN_ORDER_AMOUNT", "0") or "0"))
+    except InvalidOperation:
+        return Decimal("0")
+    return amount if amount > 0 else Decimal("0")
+
+
 def cod_deposit_required() -> bool:
+    """A deposit can be asked for at all (an amount and a route to send it by)."""
     return cod_deposit_amount() > 0 and bool(deposit_routes())
+
+
+def cod_deposit_applies(products_value) -> bool:
+    """This order needs a deposit: one can be taken, and the products reach the minimum."""
+    return cod_deposit_required() and products_value >= cod_deposit_min_order()
 
 
 def cod_allowed_shipping_method_ids():

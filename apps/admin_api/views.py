@@ -244,6 +244,21 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
         order = self.get_queryset().get(pk=order.pk)
         return success_response(AdminOrderDetailSerializer(order).data, message="Order cancelled.")
 
+    @action(detail=True, methods=["post"], url_path="whatsapp-confirmed")
+    def whatsapp_confirmed(self, request, order_number=None):
+        """Staff record (or undo) that the customer confirmed the order on WhatsApp."""
+        from django.utils import timezone
+
+        order = self.get_object()
+        confirmed = request.data.get("confirmed") if isinstance(request.data, dict) else None
+        if not isinstance(confirmed, bool):
+            raise ApplicationError(ErrorCodes.VALIDATION_ERROR, "confirmed must be true or false.")
+        order.whatsapp_confirmed_at = timezone.now() if confirmed else None
+        order.save(update_fields=["whatsapp_confirmed_at", "updated_at"])
+        self._audit(AuditAction.UPDATE, order, {"whatsapp_confirmed": confirmed})
+        order = self.get_queryset().get(pk=order.pk)
+        return success_response(AdminOrderDetailSerializer(order).data, message="Saved.")
+
     @action(detail=True, methods=["post"], url_path="came-back")
     def came_back(self, request, order_number=None):
         """The courier brought the parcel back undelivered (apps.orders.services.mark_came_back)."""

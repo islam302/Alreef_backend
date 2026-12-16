@@ -61,7 +61,7 @@ class AdminOrderListSerializer(serializers.ModelSerializer):
         fields = [
             "id", "order_number", "status", "customer_name", "customer_phone", "customer_email",
             "payment_method", "is_cod", "grand_total", "currency", "item_count", "created_at",
-            "source", "source_paid",
+            "source", "source_paid", "whatsapp_confirmed_at",
         ]
 
     def get_is_cod(self, obj) -> bool:
@@ -241,7 +241,7 @@ class AdminOrderDetailSerializer(serializers.ModelSerializer):
             "gift_card_amount_used", "store_credit_amount_used", "tax_total", "shipping_total",
             "cod_fee", "grand_total", "notes", "cancel_reason", "source", "source_detail", "accounting",
             "confirmed_at", "shipped_at", "delivered_at", "cancelled_at", "created_at", "updated_at",
-            "items", "status_history", "payments", "shipments",
+            "whatsapp_confirmed_at", "items", "status_history", "payments", "shipments",
         ]
 
     def get_shipments(self, obj) -> list:

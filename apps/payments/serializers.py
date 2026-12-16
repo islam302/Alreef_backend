@@ -34,6 +34,7 @@ class PaymentMethodSerializer(serializers.Serializer):
 
     deposit_amount = serializers.SerializerMethodField()
     deposit_routes = serializers.SerializerMethodField()
+    deposit_min_order = serializers.SerializerMethodField()
 
     def get_deposit_amount(self, spec) -> str | None:
         """COD only: what is transferred up front, or null when no deposit is asked for."""
@@ -42,6 +43,17 @@ class PaymentMethodSerializer(serializers.Serializer):
         from apps.payments.config import cod_deposit_amount, cod_deposit_required
 
         return str(cod_deposit_amount()) if cod_deposit_required() else None
+
+    def get_deposit_min_order(self, spec) -> str | None:
+        """COD only: the products value (after discounts) from which a deposit is asked; null = every order."""
+        if spec.method != "cod":
+            return None
+        from apps.payments.config import cod_deposit_min_order, cod_deposit_required
+
+        if not cod_deposit_required():
+            return None
+        minimum = cod_deposit_min_order()
+        return str(minimum) if minimum > 0 else None
 
     def get_deposit_routes(self, spec) -> list:
         """COD only: how the deposit can be sent, `[{code, label_ar}]`."""

@@ -18,6 +18,7 @@ discounted orders.
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 from django.db import transaction
 from django.db.models import Sum
 
@@ -83,6 +84,10 @@ def place(settings, world, route, *, coupon=True, customer="saved_address", taxe
     )
     assert response.status_code == 201, response.content
     order = Order.objects.get(order_number=response.json()["data"]["order"]["order_number"])
+    # The customer confirmed on WhatsApp, so a COD order may ship; that gate
+    # has its own tests (test_cod_deposit_minimum.py).
+    Order.objects.filter(pk=order.pk).update(whatsapp_confirmed_at=timezone.now())
+    order.refresh_from_db()
     return order, shopper
 
 

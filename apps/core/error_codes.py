@@ -80,6 +80,7 @@ class ErrorCodes:
     # A status that has its own endpoint (cancel, returns, refunds) was asked
     # for through the plain status change, which would skip that flow's work.
     ORDER_STATUS_HAS_OWN_FLOW = "ORDER_STATUS_HAS_OWN_FLOW"
+    ORDER_NOT_CONFIRMED_BY_CUSTOMER = "ORDER_NOT_CONFIRMED_BY_CUSTOMER"
 
     # Payments
     PAYMENT_FAILED = "PAYMENT_FAILED"
@@ -172,6 +173,7 @@ ERROR_STATUS_MAP = {
     ErrorCodes.ORDER_INVALID_TRANSITION: 409,
     ErrorCodes.ORDER_PAYMENT_NOT_SETTLED: 409,
     ErrorCodes.ORDER_STATUS_HAS_OWN_FLOW: 409,
+    ErrorCodes.ORDER_NOT_CONFIRMED_BY_CUSTOMER: 409,
     ErrorCodes.PAYMENT_FAILED: 402,
     ErrorCodes.PAYMENT_EXPIRED: 410,
     ErrorCodes.PAYMENT_AMOUNT_MISMATCH: 409,

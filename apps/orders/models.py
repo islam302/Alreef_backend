@@ -125,6 +125,9 @@ class Order(BaseModel):
     # When the courier handed over what it collected for this order (the
     # cash-on-delivery amount, less its fee). Null = the courier still holds it.
     courier_collected_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    #: When staff recorded that the customer confirmed the order on WhatsApp.
+    #: A cash-on-delivery order does not ship without it.
+    whatsapp_confirmed_at = models.DateTimeField(null=True, blank=True)
 
     confirmed_at = models.DateTimeField(null=True, blank=True)
     shipped_at = models.DateTimeField(null=True, blank=True)

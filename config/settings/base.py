@@ -666,6 +666,9 @@ PAYMENT_PROVIDERS = {
         # confirmed, and taken off what the courier collects. Asked for only
         # while one of those two routes is configured; 0 switches it off.
         "DEPOSIT_AMOUNT": config("COD_DEPOSIT_AMOUNT", default="100.00"),
+        # The deposit is asked for only when the products, after discounts and
+        # before shipping and the COD fee, come to at least this much. 0 = always.
+        "DEPOSIT_MIN_ORDER_AMOUNT": config("COD_DEPOSIT_MIN_ORDER_AMOUNT", default="500.00"),
     },
 }
 

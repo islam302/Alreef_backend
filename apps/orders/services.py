@@ -10,6 +10,7 @@ from apps.orders.models import (
     Order,
     OrderStatus,
     OrderStatusHistory,
+    PaymentMethodSnapshot,
     ReturnItem,
     ReturnPolicySettings,
     ReturnRequest,
@@ -193,6 +194,17 @@ def change_status_by_staff(order: Order, new_status: str, *, changed_by=None, no
         raise ApplicationError(
             ErrorCodes.ORDER_STATUS_HAS_OWN_FLOW,
             f"'{order.status}' cannot be changed to '{new_status}' directly: {flow}.",
+        )
+    if (
+        new_status == OrderStatus.SHIPPED
+        and order.payment_method == PaymentMethodSnapshot.COD
+        and order.whatsapp_confirmed_at is None
+    ):
+        # No reply on WhatsApp, no shipping: a COD parcel nobody confirmed is
+        # the one that comes back and costs the return fee.
+        raise ApplicationError(
+            ErrorCodes.ORDER_NOT_CONFIRMED_BY_CUSTOMER,
+            "العميل لسه ما أكدش الطلب على واتساب. أكّده الأول وبعدين اشحن.",
         )
     if new_status == OrderStatus.CANCELLED:
         return cancel_order(order, reason=note or "Cancelled by staff.", cancelled_by=changed_by)

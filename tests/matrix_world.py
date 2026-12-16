@@ -114,6 +114,8 @@ def payment_providers(*, deposit=Decimal("0"), cod_max=COD_MAX, cod_min=Decimal(
             "MAX_ORDER_AMOUNT": str(cod_max),
             "ALLOWED_SHIPPING_METHOD_IDS": "",
             "DEPOSIT_AMOUNT": str(deposit),
+            # The matrix drives deposits on any cart; the 500 minimum has its own tests.
+            "DEPOSIT_MIN_ORDER_AMOUNT": "0",
         },
     }
     providers.update(overrides)

@@ -26,7 +26,8 @@ WALLET = {"ENABLED": True, "NUMBER": "010 1234 5678", "ACCOUNT_NAME": "شركة 
 def _providers(**overrides):
     from django.conf import settings
 
-    cod = {**settings.PAYMENT_PROVIDERS["COD"], "DEPOSIT_AMOUNT": "100.00"}
+    # Every order asks for one here; the 500 minimum has its own tests.
+    cod = {**settings.PAYMENT_PROVIDERS["COD"], "DEPOSIT_AMOUNT": "100.00", "DEPOSIT_MIN_ORDER_AMOUNT": "0"}
     return payment_providers_with(COD=cod, **overrides)
 
 

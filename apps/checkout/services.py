@@ -279,7 +279,9 @@ def calculate_totals(
     grand_total = quantize_money(discounted_subtotal + tax_total + shipping_total + cod_fee)
 
     deposit = due_on_delivery = None
-    if payment_method == PaymentMethodSnapshot.COD and payment_config.cod_deposit_required():
+    # Small orders pay everything at the door; the deposit is for orders whose
+    # products (after discounts, before shipping and the COD fee) reach the minimum.
+    if payment_method == PaymentMethodSnapshot.COD and payment_config.cod_deposit_applies(discounted_subtotal.amount):
         # Part of the total, not on top of it: never more than the order is worth.
         deposit = quantize_money(Money(min(payment_config.cod_deposit_amount(), grand_total.amount), currency))
         due_on_delivery = quantize_money(grand_total - deposit)
