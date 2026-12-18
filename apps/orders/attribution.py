@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from .models import OrderSource
+from .models import HeardFrom, OrderSource
 
 _TEXT_KEYS = ("utm_source", "utm_medium", "utm_campaign", "referrer", "landing")
 _FLAG_KEYS = ("gclid", "fbclid", "ttclid")
@@ -106,18 +106,53 @@ def classify(detail: dict) -> tuple[str, bool]:
     return str(channel), paid
 
 
-def apply(order, raw) -> None:
-    """Record the order's source. Never raises: attribution must not cost a sale."""
+def _first_touch(raw) -> dict | None:
+    """The first visit's hint (raw["first"]), cleaned and classified. None when not sent."""
+    if not isinstance(raw, dict):
+        return None
+    first = clean(raw.get("first"))
+    if not first:
+        return None
+    channel, _paid = classify(first)
+    first["channel"] = channel
+    return first
+
+
+def clean_heard_from(value) -> str:
+    """The customer's «عرفتنا منين؟» answer, or "" for anything we don't offer."""
+    if isinstance(value, str) and value.strip() in HeardFrom.values:
+        return value.strip()
+    return ""
+
+
+def apply(order, raw, heard_from=None) -> None:
+    """Record the order's source. Never raises: attribution must not cost a sale.
+
+    `raw` is the last visit's hint; its optional "first" key is the first
+    visit's (ignored by clean(), handled by _first_touch()).
+    """
     try:
+        fields = []
+        answer = clean_heard_from(heard_from)
+        if answer:
+            order.heard_from = answer
+            fields.append("heard_from")
+
         detail = clean(raw)
-        if detail is None:
-            return
-        channel, paid = classify(detail)
-        if paid:
-            detail["paid"] = True
-        order.source = channel
-        order.source_detail = detail
-        order.save(update_fields=["source", "source_detail"])
+        if detail is not None:
+            channel, paid = classify(detail)
+            if paid:
+                detail["paid"] = True
+            first = _first_touch(raw)
+            if first is not None:
+                detail["first"] = first
+            order.source = channel
+            order.first_source = first["channel"] if first is not None else channel
+            order.source_detail = detail
+            fields += ["source", "first_source", "source_detail"]
+
+        if fields:
+            order.save(update_fields=fields)
     except Exception:  # pragma: no cover - defensive
         import logging
 

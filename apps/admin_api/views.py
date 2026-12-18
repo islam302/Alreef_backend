@@ -141,6 +141,31 @@ class AdminSalesChartView(APIView):
         })
 
 
+@extend_schema(tags=["Admin"], responses={200: OpenApiTypes.OBJECT})
+class AdminOrderSourcesReportView(APIView):
+    """
+    GET /admin-api/reports/order-sources/?date_from=&date_to=
+    Where the period's orders came from: last visit, first visit, the
+    customer's own answer, and the AI buckets (apps.orders.source_report).
+    Default: this month so far. Validated like the accounting report.
+    """
+
+    permission_classes = [IsAdminUser]
+    max_days = 400
+
+    def get(self, request):
+        from apps.orders import source_report
+
+        date_from, date_to = _parse_date_range(request)
+        default_from, default_to = source_report.default_period()
+        date_from, date_to = date_from or default_from, date_to or default_to
+        if date_from > date_to:
+            raise ApplicationError(ErrorCodes.VALIDATION_ERROR, "date_from must be on or before date_to.")
+        if (date_to - date_from).days > self.max_days:
+            raise ApplicationError(ErrorCodes.VALIDATION_ERROR, f"The period can be at most {self.max_days} days.")
+        return success_response(source_report.build(date_from, date_to))
+
+
 # ==========================================================================
 # Orders
 # ==========================================================================
@@ -193,6 +218,14 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
             query = Q(source__in=[x for x in sources if x != "unknown"])
             if "unknown" in sources:
                 query |= Q(source="")
+            queryset = queryset.filter(query)
+
+        answers = [x for x in params.get("heard_from", "").split(",") if x]
+        if answers:
+            # "unknown" = the customer didn't answer «عرفتنا منين؟».
+            query = Q(heard_from__in=[x for x in answers if x != "unknown"])
+            if "unknown" in answers:
+                query |= Q(heard_from="")
             queryset = queryset.filter(query)
 
         date_from, date_to = _parse_date_range(self.request)

@@ -67,6 +67,19 @@ class OrderSource(models.TextChoices):
     DIRECT = "direct", "مباشر"
 
 
+class HeardFrom(models.TextChoices):
+    """The customer's own answer at checkout to «عرفتنا منين؟»."""
+
+    CHATGPT = "chatgpt", "شات جي بي تي"
+    OTHER_AI = "other_ai", "ذكاء اصطناعي تاني"
+    GOOGLE = "google", "جوجل"
+    FACEBOOK = "facebook", "فيسبوك"
+    INSTAGRAM = "instagram", "إنستجرام"
+    TIKTOK = "tiktok", "تيك توك"
+    FRIEND = "friend", "صاحب أو قريب"
+    OTHER = "other", "حاجة تانية"
+
+
 class Order(BaseModel):
     """
     Orders store immutable snapshots (spec §37) of product/pricing/address
@@ -116,6 +129,11 @@ class Order(BaseModel):
     # recorded (orders placed before this existed, or storage was blocked).
     source = models.CharField(max_length=20, choices=OrderSource.choices, blank=True, default="", db_index=True)
     source_detail = models.JSONField(default=dict, blank=True)
+    # The channel of the visitor's first visit (source_detail["first"] keeps
+    # its tags). Falls back to `source` when only the last visit is known.
+    first_source = models.CharField(max_length=20, choices=OrderSource.choices, blank=True, default="", db_index=True)
+    # What the customer answered to «عرفتنا منين؟». Blank = no answer.
+    heard_from = models.CharField(max_length=20, choices=HeardFrom.choices, blank=True, default="", db_index=True)
     # What the courier charges us for this order (apps.accounting), fixed when
     # it is placed so a later change to the rate does not rewrite old months.
     shipping_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)

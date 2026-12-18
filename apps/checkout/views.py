@@ -153,7 +153,7 @@ class CheckoutCreateView(IdempotentRequestMixin, APIView):
         }
         from apps.orders import attribution
 
-        attribution.apply(order, data.get("attribution"))
+        attribution.apply(order, data.get("attribution"), heard_from=data.get("heard_from"))
         if data.get("whatsapp_offers"):
             _record_whatsapp_consent(order)
 

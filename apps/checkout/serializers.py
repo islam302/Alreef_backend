@@ -8,6 +8,26 @@ from apps.shipping.models import City, Governorate
 from apps.users.models import Address
 
 
+class LenientTextField(serializers.Field):
+    """
+    An optional answer that can never fail the checkout: a string is passed
+    through (apps.orders.attribution keeps it only if it is a known choice),
+    anything else becomes "".
+    """
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("required", False)
+        kwargs.setdefault("default", "")
+        kwargs.setdefault("allow_null", True)
+        super().__init__(**kwargs)
+
+    def to_internal_value(self, data):
+        return data.strip()[:50] if isinstance(data, str) else ""
+
+    def to_representation(self, value):
+        return value
+
+
 class CheckoutInputSerializer(serializers.Serializer):
     address_id = serializers.IntegerField()
     shipping_method_id = serializers.IntegerField(min_value=1)
@@ -16,6 +36,8 @@ class CheckoutInputSerializer(serializers.Serializer):
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
     # How the visitor reached the store (apps.orders.attribution cleans it).
     attribution = serializers.DictField(required=False, allow_empty=True)
+    # «عرفتنا منين؟» (apps.orders.models.HeardFrom). An unknown answer is dropped, never an error.
+    heard_from = LenientTextField()
     # The customer ticked «ابعتولي العروض على واتساب». Never assumed: absent is no.
     whatsapp_offers = serializers.BooleanField(required=False, default=False)
     # COD with a deposit: how the deposit is sent. Blank picks the first
@@ -81,6 +103,8 @@ class GuestCheckoutInputSerializer(serializers.Serializer):
     notes = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
     # How the visitor reached the store (apps.orders.attribution cleans it).
     attribution = serializers.DictField(required=False, allow_empty=True)
+    # «عرفتنا منين؟» (apps.orders.models.HeardFrom). An unknown answer is dropped, never an error.
+    heard_from = LenientTextField()
     # The customer ticked «ابعتولي العروض على واتساب». Never assumed: absent is no.
     whatsapp_offers = serializers.BooleanField(required=False, default=False)
     # COD with a deposit: how the deposit is sent. Blank picks the first
