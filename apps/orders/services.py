@@ -108,11 +108,8 @@ def transition_status(order: Order, new_status: str, *, changed_by=None, note: s
         order.shipped_at = now
     elif new_status == OrderStatus.DELIVERED:
         order.delivered_at = now
-        # A delivered parcel means the courier collected for us; the owner
-        # settles with the courier on that basis, so it is recorded at once.
-        # Staff can still clear it from the accounting page.
-        if order.courier_collected_at is None:
-            order.courier_collected_at = now
+        # Delivered is not settled: the courier holds the cash until staff
+        # mark it received from the accounting page.
     elif new_status == OrderStatus.CANCELLED:
         order.cancelled_at = now
 
