@@ -319,3 +319,49 @@ def test_a_second_account_cannot_spend_a_welcome_coupon_on_the_same_phone(user, 
     )
     assert response.status_code == 409, response.content
     assert response.json()["errors"]["code"] == ErrorCodes.COUPON_USAGE_LIMIT_REACHED
+
+
+# ---------- A shared welcome code (WELCOME10) ------------------------------
+
+
+def _shared_welcome():
+    from apps.coupons.models import CouponDiscountType
+
+    return Coupon.objects.create(
+        code="WELCOME10", discount_type=CouponDiscountType.PERCENTAGE, percentage_value=10,
+        usage_limit=100, per_user_limit=1, is_active=True,
+    )
+
+
+def test_a_shared_welcome_code_is_refused_after_a_first_order(delivered_order, user, product_with_variant_and_stock):
+    _shared_welcome()
+    client = _client_for(user)
+    client.post(CART_ITEMS_URL, {"variant_id": product_with_variant_and_stock["variant"].id, "quantity": 1}, format="json")
+
+    response = client.post(CART_COUPON_URL, {"code": "welcome10"}, format="json")
+
+    assert response.status_code == 409
+    assert response.json()["errors"]["code"] == ErrorCodes.COUPON_USAGE_LIMIT_REACHED
+
+
+def test_a_shared_welcome_code_works_on_a_first_order(user, product_with_variant_and_stock):
+    _shared_welcome()
+    client = _client_for(user)
+    client.post(CART_ITEMS_URL, {"variant_id": product_with_variant_and_stock["variant"].id, "quantity": 1}, format="json")
+
+    assert client.post(CART_COUPON_URL, {"code": "WELCOME10"}, format="json").status_code == 200
+
+
+def test_a_shared_welcome_code_blocks_the_personal_one_later(user, product_with_variant_and_stock, address, shipping_setup):
+    """Spending WELCOME10 is the person's welcome discount: no second one after."""
+    _shared_welcome()
+    client = _client_for(user)
+    variant = product_with_variant_and_stock["variant"]
+    client.post(CART_ITEMS_URL, {"variant_id": variant.id, "quantity": 1}, format="json")
+    placed = client.post(
+        CHECKOUT_URL,
+        {"address_id": address.id, "shipping_method_id": shipping_setup["method"].id, "payment_method": "cod", "coupon_code": "WELCOME10"},
+        format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
+    )
+    assert placed.status_code == 201, placed.content
+    assert welcome.has_had_first_order(user) is True

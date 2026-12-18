@@ -295,11 +295,11 @@ def calculate_totals(
     )
 
 
-def _courier_cost():
-    """What the courier will charge us for this order, from the accounting settings."""
+def _courier_cost(weight_kg=0):
+    """What the courier will charge us for a parcel of `weight_kg`, from the accounting settings."""
     from apps.accounting.models import AccountingSettings
 
-    return AccountingSettings.load().shipping_cost_per_order
+    return AccountingSettings.load().courier_cost_for_weight(weight_kg)
 
 
 @transaction.atomic
@@ -402,7 +402,7 @@ def create_order_from_cart(
         cod_fee=totals.cod_fee,
         grand_total=totals.grand_total,
         notes=notes,
-        shipping_cost=_courier_cost(),
+        shipping_cost=_courier_cost(order_weight_kg((i.variant, i.quantity) for i in items)),
     )
 
     if coupon is not None:

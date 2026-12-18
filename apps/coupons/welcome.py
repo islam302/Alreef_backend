@@ -35,6 +35,13 @@ from apps.coupons.models import Coupon, CouponDiscountType
 
 SALT = "apps.coupons.welcome-offer"
 CODE_PREFIX = "WELCOME-"
+#: Every welcome code — the personal WELCOME-XXXXXXXX ones and any shared one
+#: the shop makes, such as WELCOME10 — is for a person's first order only.
+WELCOME_FAMILY = "WELCOME"
+
+
+def is_welcome_code(code: str) -> bool:
+    return (code or "").upper().startswith(WELCOME_FAMILY)
 # No 0/O/1/I: the code may be read aloud or typed from a screenshot.
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -126,7 +133,7 @@ def has_had_first_order(user=None, phone: str = "") -> bool:
         return False
     if Order.objects.filter(orders).exclude(status=OrderStatus.CANCELLED).exists():
         return True
-    return CouponUsage.objects.filter(usages, coupon__code__startswith=CODE_PREFIX).exists()
+    return CouponUsage.objects.filter(usages, coupon__code__istartswith=WELCOME_FAMILY).exists()
 
 
 def _has_ordered(user) -> bool:

@@ -199,44 +199,45 @@ def _deliver(order):
     return order
 
 
-def test_courier_holds_the_cash_until_marked_collected(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+def test_a_delivered_order_is_settled_with_the_courier_automatically(authenticated_client, staff_client, costed_variant, address, shipping_setup):
     delivered = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
     on_the_way = _place(authenticated_client, costed_variant, address, shipping_setup)
     today = timezone.localdate().isoformat()
     cash = delivered.grand_total.amount
-    net = cash - Decimal("85.00")
+    net = cash - delivered.shipping_cost
 
+    # Delivered means the courier collected for us: recorded the moment it is delivered.
+    delivered.refresh_from_db()
+    assert delivered.courier_collected_at is not None
     data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
-    # Delivered is not collected: the courier still holds the money.
-    assert data["courier_settled"] == "0.00" and data["courier_due"] == str(net)
+    assert data["courier_settled"] == str(delivered.shipping_cost) and data["courier_due"] == "0.00"
     rows = {r["order_number"]: r for r in data["rows"]}
-    assert rows[delivered.order_number]["courier_settled"] is False
+    assert rows[delivered.order_number]["courier_settled"] is True
     assert rows[delivered.order_number]["courier_cash"] == str(cash)
+    assert rows[delivered.order_number]["supplier_paid"] is False
     assert rows[on_the_way.order_number]["courier_collectible"] is False
-
-    dues = staff_client.get(COURIER_DUES).json()["data"]
-    assert [r["order_number"] for r in dues["rows"]] == [delivered.order_number]  # on the way: nothing to collect yet
-    assert dues["total"] == str(net) and dues["cash"] == str(cash)
-
-    # Mark it collected (an order still on the way is ignored).
-    response = staff_client.post(COURIER_COLLECTED, {"order_numbers": [delivered.order_number, on_the_way.order_number], "collected": True}, format="json")
-    assert response.json()["data"]["changed"] == 1
+    assert rows[on_the_way.order_number]["courier_settled"] is False
     assert staff_client.get(COURIER_DUES).json()["data"]["rows"] == []
-    data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]
-    assert data["courier_settled"] == "85.00" and data["courier_due"] == "0.00"
-    assert {r["order_number"]: r for r in data["rows"]}[delivered.order_number]["supplier_paid"] is False
     detail = staff_client.get(f"/api/v1/admin-api/orders/{delivered.order_number}/").json()["data"]["accounting"]
     assert detail["courier_settled"] is True and detail["courier_collected_at"]
 
-    # And undo.
+    # Staff can still undo it: the order goes back to what the courier owes us.
     staff_client.post(COURIER_COLLECTED, {"order_numbers": [delivered.order_number], "collected": False}, format="json")
-    assert len(staff_client.get(COURIER_DUES).json()["data"]["rows"]) == 1
+    dues = staff_client.get(COURIER_DUES).json()["data"]
+    assert [r["order_number"] for r in dues["rows"]] == [delivered.order_number]
+    assert dues["total"] == str(net) and dues["cash"] == str(cash)
+
+    # And mark it again (an order still on the way is ignored).
+    response = staff_client.post(COURIER_COLLECTED, {"order_numbers": [delivered.order_number, on_the_way.order_number], "collected": True}, format="json")
+    assert response.json()["data"]["changed"] == 1
+    assert staff_client.get(COURIER_DUES).json()["data"]["rows"] == []
 
 
 def test_deposit_is_not_the_couriers_to_collect(authenticated_client, staff_client, costed_variant, address, shipping_setup):
     from apps.payments.models import Payment
 
     order = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
+    Order.objects.filter(pk=order.pk).update(courier_collected_at=None)  # not settled yet: still on the dues list
     payment = Payment.objects.filter(order=order).first()
     Payment.objects.create(
         order=order, provider=payment.provider, method="mobile_wallet", amount=Decimal("100.00"),

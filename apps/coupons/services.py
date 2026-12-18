@@ -71,9 +71,9 @@ def _check_first_order_only(coupon: Coupon, user, phone: str = ""):
     against the phone the order goes to, so a second account — or a guest
     order on the same number — cannot spend a second welcome discount.
     """
-    from apps.coupons.welcome import CODE_PREFIX, has_had_first_order
+    from apps.coupons.welcome import has_had_first_order, is_welcome_code
 
-    if not coupon.code.upper().startswith(CODE_PREFIX):
+    if not is_welcome_code(coupon.code):
         return
     if has_had_first_order(user, phone):
         raise ApplicationError(ErrorCodes.COUPON_USAGE_LIMIT_REACHED, "The welcome offer is for a first order only.")
