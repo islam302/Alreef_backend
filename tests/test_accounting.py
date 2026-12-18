@@ -87,8 +87,8 @@ def test_stages(authenticated_client, costed_variant, address, shipping_setup):
 
 
 def test_period_report(authenticated_client, staff_client, costed_variant, address, shipping_setup):
-    first = _place(authenticated_client, costed_variant, address, shipping_setup)
-    second = _place(authenticated_client, costed_variant, address, shipping_setup)
+    first = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
+    second = _place(authenticated_client, costed_variant, address, shipping_setup)  # still on its way
     cancelled = _place(authenticated_client, costed_variant, address, shipping_setup)
     transition_status(cancelled, OrderStatus.CANCELLED)
 
@@ -101,13 +101,14 @@ def test_period_report(authenticated_client, staff_client, costed_variant, addre
     revenue = first.grand_total.amount + second.grand_total.amount
     assert data["orders"] == 2
     assert Decimal(data["revenue"]) == revenue
-    assert Decimal(data["owed_supplier"]) == Decimal("200.00")
+    # The supplier is owed for delivered orders only.
+    assert Decimal(data["owed_supplier"]) == Decimal("100.00")
     assert Decimal(data["owed_courier"]) == Decimal("170.00")
     assert Decimal(data["gross_profit"]) == revenue - Decimal("370.00")
     assert Decimal(data["expenses"]["total"]) == Decimal("3500.00")
     assert Decimal(data["expenses"]["by_category"]["salaries"]) == Decimal("3000.00")
     assert Decimal(data["net_profit"]) == revenue - Decimal("370.00") - Decimal("3500.00")
-    assert data["stages"]["in_progress"]["orders"] == 2
+    assert data["stages"]["in_progress"]["orders"] == 1 and data["stages"]["delivered"]["orders"] == 1
     assert {row["order_number"] for row in data["rows"]} == {first.order_number, second.order_number}
 
 
@@ -150,8 +151,9 @@ SUPPLIER_PAID = "/api/v1/admin-api/accounting/supplier-paid/"
 
 
 def test_supplier_payment_is_tracked_per_order(authenticated_client, staff_client, costed_variant, address, shipping_setup):
-    first = _place(authenticated_client, costed_variant, address, shipping_setup)
-    second = _place(authenticated_client, costed_variant, address, shipping_setup)
+    first = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
+    second = _deliver(_place(authenticated_client, costed_variant, address, shipping_setup))
+    _place(authenticated_client, costed_variant, address, shipping_setup)  # on its way: not owed yet
     today = timezone.localdate().isoformat()
 
     data = staff_client.get(REPORT, {"date_from": today, "date_to": today}).json()["data"]

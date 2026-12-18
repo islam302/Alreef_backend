@@ -168,8 +168,12 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
         count += 1
         for key in ("revenue", "product_cost", "shipping_cost", "profit"):
             totals[key] += figures[key]
-        if figures["supplier_paid"]:
-            totals["supplier_paid"] += figures["product_cost"]
+        # The supplier is owed for delivered orders only: one still on its way
+        # (or only confirmed) is not counted until it is delivered.
+        if figures["stage"] == "delivered":
+            totals["supplier_due_total"] += figures["product_cost"]
+            if figures["supplier_paid"]:
+                totals["supplier_paid"] += figures["product_cost"]
         if figures["courier_settled"]:
             totals["courier_settled"] += figures["shipping_cost"]
         elif figures["courier_collectible"]:
@@ -208,10 +212,10 @@ def period_report(date_from: dt.date, date_to: dt.date) -> dict:
         "return_cost_per_order": return_cost,
         "orders": count,
         "revenue": _money(totals["revenue"]),
-        # The supplier: the goods in this period's orders, what is paid, what is still owed.
-        "supplier_total": _money(totals["product_cost"]),
+        # The supplier: the goods in this period's delivered orders, what is paid, what is still owed.
+        "supplier_total": _money(totals["supplier_due_total"]),
         "supplier_paid": _money(totals["supplier_paid"]),
-        "owed_supplier": _money(totals["product_cost"] - totals["supplier_paid"]),
+        "owed_supplier": _money(totals["supplier_due_total"] - totals["supplier_paid"]),
         # The courier's fees: settled once we marked its money received.
         "courier_total": _money(totals["shipping_cost"]),
         "courier_settled": _money(totals["courier_settled"]),
