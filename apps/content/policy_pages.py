@@ -16,7 +16,7 @@ created they belong to the dashboard — edit them there, not here.
 
 from django.db.models import F
 
-BUSINESS = "شركة الريف للمواد الغذائية (عسل نحل الريف)"
+BUSINESS = "شركة الريف لمنتجات عسل النحل (عسل نحل الريف)"
 ADDRESS = "طريق طنطا–المحلة أمام محطة قطار حصة شبشير، طنطا، محافظة الغربية، مصر"
 PHONE = "+20 15 54112325"
 SITE = "www.alref.net"
