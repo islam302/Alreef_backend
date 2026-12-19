@@ -190,7 +190,7 @@ class AdminOrderViewSet(ReadOnlyEnvelopeViewSet):
     audit_model_name = "Order"
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["order_number", "customer_name", "customer_email", "customer_phone"]
-    ordering_fields = ["created_at", "grand_total", "status"]
+    ordering_fields = ["created_at", "grand_total", "status", "delivered_at"]
     ordering = ["-created_at"]
 
     def get_queryset(self):
