@@ -52,6 +52,10 @@ class WhatsAppContactViewSet(AuditedMixin, viewsets.GenericViewSet):
             rows = rows.filter(opted_in=False, opted_out_at__isnull=True)
         elif show == "opted_out":
             rows = rows.filter(opted_out_at__isnull=False)
+        elif show == "no_orders":
+            # Signed up but never ordered: no order on the account, none on
+            # its number. Who to nudge towards a first order.
+            rows = rows.filter(phone__in=services.accounts_without_orders(known), opted_out_at__isnull=True)
         search = (request.query_params.get("search") or "").strip()
         if search:
             digits = "".join(ch for ch in search if ch.isdigit()).lstrip("0")

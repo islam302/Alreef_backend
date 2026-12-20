@@ -99,6 +99,22 @@ def test_known_numbers_merge_orders_and_accounts(authenticated_client, product_w
     assert not WhatsAppContact.objects.filter(opted_in=True).exists()  # knowing a number is not consent
 
 
+def test_no_orders_lists_accounts_that_never_ordered(staff_client, authenticated_client, product_with_variant_and_stock, address, shipping_setup, user):
+    from apps.users.models import User
+
+    # The buyer's account number differs from the one on the order: still a buyer.
+    _place(authenticated_client, product_with_variant_and_stock, address, shipping_setup)
+    user.phone = "+201112223334"
+    user.save()
+    User.objects.create_user(email="new@example.com", password="SuperSecret123", first_name="منى", phone="+201223334445")
+    quitter = User.objects.create_user(email="stop@example.com", password="SuperSecret123", phone="+201223334446")
+    services.sync_contacts()
+    services.record_opt_out(WhatsAppContact.objects.get(phone=quitter.phone))
+
+    rows = staff_client.get(f"{BASE}/contacts/", {"show": "no_orders"}).json()["data"]
+    assert [r["phone"] for r in rows] == ["+201223334445"]
+
+
 def test_staff_consent_needs_a_note_and_opt_out_wins(staff_client):
     contact = _contact("+201001112223")
     assert staff_client.post(f"{BASE}/contacts/{contact.id}/consent/", {}, format="json").status_code == 400

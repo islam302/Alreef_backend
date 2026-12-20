@@ -62,6 +62,17 @@ def known_numbers() -> dict[str, dict]:
     return found
 
 
+def accounts_without_orders(known: dict[str, dict]) -> list[str]:
+    """Numbers of customer accounts with no order, neither on the account nor on the number."""
+    from apps.orders.models import Order
+
+    buyers = set(Order.objects.exclude(user=None).values_list("user_id", flat=True))
+    return [
+        phone for phone, row in known.items()
+        if "account" in row["sources"] and not row["orders"] and row["user_id"] not in buyers
+    ]
+
+
 def sync_contacts() -> dict[str, dict]:
     """Make sure every known number has a contact row; returns the known numbers."""
     numbers = known_numbers()
