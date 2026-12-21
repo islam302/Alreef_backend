@@ -154,7 +154,9 @@ def calculate_totals(
 
     from apps.promotions.services import _matches_scope, compute_promotions_for_items
 
-    promotion_discount, applied_promotions, promo_free_shipping = compute_promotions_for_items(items, currency)
+    promotion_discount, applied_promotions, promo_free_shipping = compute_promotions_for_items(
+        items, currency, coupon_code=coupon_code,
+    )
     promotion_discount = quantize_money(promotion_discount)
 
     coupon = None

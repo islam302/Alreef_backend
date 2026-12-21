@@ -295,6 +295,14 @@ def _move_stock(order, current, wanted, variants):
                     consume_for_confirmation(reservation)
 
 
+def _live_coupon_code(order) -> str:
+    """The order's code if the coupon still exists — the one _reprice discounts with."""
+    from apps.coupons.models import Coupon
+
+    code = order.coupon_code or ""
+    return code if code and Coupon.objects.filter(code__iexact=code).exists() else ""
+
+
 def _reprice(order, lines, current, *, governorate, rewrite_lines: bool):
     """Recompute everything the lines drive, the way checkout prices a cart."""
     from apps.checkout.services import _allocate_discounts, _zero, tax_rate_for_product
@@ -305,7 +313,9 @@ def _reprice(order, lines, current, *, governorate, rewrite_lines: bool):
     currency = order.currency
     subtotal = quantize_money(sum((line.line_total for line in lines), start=_zero(currency)))
 
-    promotion_discount, applied, free_shipping = compute_promotions_for_items(lines, currency)
+    promotion_discount, applied, free_shipping = compute_promotions_for_items(
+        lines, currency, coupon_code=_live_coupon_code(order),
+    )
     promotion_discount = quantize_money(promotion_discount)
 
     coupon = None

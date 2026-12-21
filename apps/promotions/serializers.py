@@ -36,5 +36,5 @@ class PromotionSerializer(serializers.ModelSerializer):
         model = Promotion
         fields = [
             "id", "name", "description", "promotion_type", "percentage_value", "fixed_amount_value",
-            "buy_quantity", "get_quantity", "get_discount_percent", "start_date", "end_date", "scope",
+            "buy_quantity", "get_quantity", "get_discount_percent", "per_variant", "combinable_with_coupons", "start_date", "end_date", "scope",
         ]

@@ -194,6 +194,18 @@ def test_order_search_by_number(staff_client, delivered_order):
     assert body["data"]["count"] == 1
 
 
+def test_order_list_carries_the_storefront_order_link(staff_client, delivered_order):
+    """The WhatsApp «طلبات التقييم» tab sends each delivered customer the
+    page where they review what they bought, so every row carries it."""
+    from apps.orders.guest import order_url_for
+
+    body = staff_client.get("/api/v1/admin-api/orders/", {"status": "delivered"}).json()
+    row = next(r for r in body["data"]["results"] if r["order_number"] == delivered_order.order_number)
+    assert row["order_url"] == order_url_for(delivered_order)
+    assert delivered_order.order_number in row["order_url"]
+    assert row["order_url"].startswith("http")
+
+
 def test_illegal_transition_is_refused_by_the_state_machine(staff_client, delivered_order):
     """DELIVERED -> PENDING is not in ORDER_STATUS_TRANSITIONS."""
     response = staff_client.post(

@@ -70,12 +70,23 @@ def _matches_scope(promotion: Promotion, product) -> bool:
     return product.pk in product_ids or product.category_id in category_ids or product.brand_id in brand_ids
 
 
-def compute_promotions_for_items(items, currency: str = "EGP"):
+def skips_for_coupon(promotion: Promotion, coupon_code: str = "") -> bool:
+    """
+    A promotion that is not `combinable_with_coupons` gives way to any code on
+    the order — WELCOME, a reorder RE- code, anything: the customer gets the
+    coupon instead, never both.
+    """
+    return bool(coupon_code) and not promotion.combinable_with_coupons
+
+
+def compute_promotions_for_items(items, currency: str = "EGP", *, coupon_code: str = ""):
     """
     items: iterable with `.variant.product`, `.quantity`, `.unit_price_snapshot` / `.line_total`.
     Returns (total_discount: Money, applied: list[{"promotion": Promotion, "discount": Money}], free_shipping: bool)
     Non-stackable promotions: only the highest-priority match per matched
     item scope is applied; stackable promotions always add on top.
+    `coupon_code`: the code on the order, if any — promotions that do not
+    combine with coupons (`combinable_with_coupons=False`) are left out.
     """
     promotions = list(get_active_promotions())
     total_discount = Money(0, currency)
@@ -85,6 +96,8 @@ def compute_promotions_for_items(items, currency: str = "EGP"):
 
     for promotion in promotions:
         if not promotion.stackable and non_stackable_applied:
+            continue
+        if skips_for_coupon(promotion, coupon_code):
             continue
 
         matching_items = [i for i in items if _matches_scope(promotion, i.variant.product)]
@@ -126,6 +139,20 @@ def _buy_x_get_y_discount(promotion: Promotion, items, currency: str) -> Money:
     if x <= 0 or y <= 0:
         return Money(0, currency)
 
+    if promotion.per_variant:
+        # Each size is its own pool: 2 × wax 1 kg is a pair, wax 1 kg + wax
+        # ½ kg (or wax + clover) is not.
+        by_variant = {}
+        for i in items:
+            by_variant.setdefault(i.variant.pk, []).append(i)
+        total = Money(0, currency)
+        for lines in by_variant.values():
+            total += _buy_x_get_y_pool(promotion, lines, currency, x, y)
+        return total
+    return _buy_x_get_y_pool(promotion, items, currency, x, y)
+
+
+def _buy_x_get_y_pool(promotion: Promotion, items, currency: str, x: int, y: int) -> Money:
     total_qty = sum(i.quantity for i in items)
     cycle = x + y
     free_units = (total_qty // cycle) * y

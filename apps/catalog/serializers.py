@@ -12,6 +12,7 @@ from apps.catalog.models import (
     ProductVideo,
 )
 from apps.inventory.services import get_or_create_item
+from apps.reviews.selectors import public_rating
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
@@ -86,7 +87,23 @@ def public_sold_count(obj, context):
     return sold
 
 
-class ProductListSerializer(serializers.ModelSerializer):
+class PublicRatingMixin(serializers.Serializer):
+    """`rating_count` and `rating_average` from approved reviews only — the
+    same reviews the product's public reviews endpoint lists."""
+
+    rating_count = serializers.SerializerMethodField()
+    rating_average = serializers.SerializerMethodField()
+
+    def get_rating_count(self, obj) -> int:
+        return public_rating(obj)[0]
+
+    @extend_schema_field(serializers.FloatField(allow_null=True))
+    def get_rating_average(self, obj):
+        average = public_rating(obj)[1]
+        return float(average) if average is not None else None
+
+
+class ProductListSerializer(PublicRatingMixin, serializers.ModelSerializer):
     brand = BrandSerializer(read_only=True)
     category = CategoryListSerializer(read_only=True)
     primary_image = serializers.SerializerMethodField()
@@ -101,6 +118,7 @@ class ProductListSerializer(serializers.ModelSerializer):
             "id", "name_en", "name_ar", "slug", "short_description", "brand", "category",
             "price", "compare_at_price", "product_type", "badges", "computed_badges",
             "primary_image", "secondary_image", "in_stock", "featured", "sold_count",
+            "rating_count", "rating_average",
         ]
 
     @extend_schema_field(serializers.IntegerField(allow_null=True))
@@ -151,7 +169,7 @@ class ProductListSerializer(serializers.ModelSerializer):
         return any(not get_or_create_item(v).is_out_of_stock for v in variants)
 
 
-class ProductDetailSerializer(serializers.ModelSerializer):
+class ProductDetailSerializer(PublicRatingMixin, serializers.ModelSerializer):
     brand = BrandSerializer(read_only=True)
     category = CategoryListSerializer(read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
@@ -169,7 +187,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             "brand", "category", "product_type", "price", "compare_at_price", "tax_category",
             "weight_grams", "packaging_type", "badges", "computed_badges", "food_metadata", "honey_metadata",
             "images", "videos", "variants", "attributes", "bundle_items", "seo_title", "seo_description",
-            "sold_count",
+            "sold_count", "rating_count", "rating_average",
         ]
 
     @extend_schema_field(ProductVariantSerializer(many=True))

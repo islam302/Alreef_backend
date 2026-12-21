@@ -40,6 +40,18 @@ class Promotion(BaseModel):
     end_date = models.DateTimeField(null=True, blank=True)
     priority = models.PositiveSmallIntegerField(default=0, help_text="Higher priority wins when promotions are not stackable")
     stackable = models.BooleanField(default=False)
+    # Buy X get Y counted per size: the cycles are counted within each variant
+    # (same product AND same size), and each variant's own units are the ones
+    # discounted — so ½ kg clover + 1 kg sidr never make a pair. Off, the
+    # quantities of every matched line are pooled (the original behaviour).
+    per_variant = models.BooleanField(
+        default=False, help_text="Buy X get Y: count the pairs within each product size, never across sizes or products",
+    )
+    # Off: the promotion steps aside whenever the order carries a coupon
+    # (WELCOME, a reorder code, any code) — the coupon replaces it, never both.
+    combinable_with_coupons = models.BooleanField(
+        default=True, help_text="Off: skipped whenever a coupon is applied — the coupon is used instead",
+    )
     is_active = models.BooleanField(default=True)
     # Marks a promotion the dashboard manages itself (e.g. the free-shipping
     # switches on the offers screen), so it is found by role, not by a name

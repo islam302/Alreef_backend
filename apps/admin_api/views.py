@@ -18,7 +18,7 @@ from django.utils.dateparse import parse_date
 from djmoney.money import Money
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
-from rest_framework import filters, status as http_status
+from rest_framework import filters, serializers, status as http_status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAdminUser
 from rest_framework.views import APIView
@@ -772,6 +772,14 @@ class AdminBatchViewSet(EnvelopeViewSet):
 # ==========================================================================
 # Marketing
 # ==========================================================================
+class ReorderCouponInputSerializer(serializers.Serializer):
+    """Who the reorder code is for: a name, and/or the order it follows."""
+
+    name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    order_number = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    customer_id = serializers.IntegerField(min_value=1, required=False)
+
+
 @extend_schema(tags=["Admin"])
 class AdminCouponViewSet(EnvelopeViewSet):
     serializer_class = AdminCouponSerializer
@@ -793,6 +801,53 @@ class AdminCouponViewSet(EnvelopeViewSet):
         if self.action == "list":
             queryset = queryset.filter(owner__isnull=self.request.query_params.get("personal") != "true")
         return queryset
+
+    @extend_schema(request=ReorderCouponInputSerializer, responses=envelope(name="AdminReorderCoupon"))
+    @action(detail=False, methods=["post"], url_path="reorder")
+    def reorder(self, request):
+        """
+        POST /admin-api/coupons/reorder/ {name?, order_number?, customer_id?}
+
+        One reorder code for a past buyer (apps.coupons.reorder): 90 off an
+        order of 500 or more, one use, 14 days. The name comes from the body,
+        else the order's customer, else the account's first name.
+        """
+        from apps.coupons import reorder as reorder_perk
+
+        serializer = ReorderCouponInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        name, order_number, product_slug = (data.get("name") or "").strip(), "", ""
+
+        if data.get("order_number"):
+            order = (
+                Order.objects.filter(order_number__iexact=data["order_number"].strip())
+                .prefetch_related("items__product").first()
+            )
+            if order is None:
+                raise ApplicationError(ErrorCodes.ORDER_NOT_FOUND, "Order not found.")
+            order_number = order.order_number
+            name = name or order.customer_name
+            product = next((i.product for i in order.items.all() if i.product is not None), None)
+            product_slug = product.slug if product is not None else ""
+        if not name and data.get("customer_id"):
+            customer = User.objects.filter(pk=data["customer_id"]).first()
+            if customer is None:
+                raise ApplicationError(ErrorCodes.NOT_FOUND, "Customer not found.")
+            name = customer.first_name or ""
+
+        coupon = reorder_perk.create_reorder_coupon(name=name, order_number=order_number)
+        self._audit(AuditAction.CREATE, coupon, {"reorder_perk": {"code": coupon.code, "order": order_number}})
+        return success_response({
+            "id": coupon.pk,
+            "code": coupon.code,
+            "expires_at": coupon.expiration_date,
+            "amount": str(coupon.fixed_amount_value.amount),
+            "minimum_order": str(coupon.minimum_order_amount.amount),
+            "name": name,
+            "order_number": order_number,
+            "product_slug": product_slug,
+        }, message="Reorder code created.", status=201)
 
 
 @extend_schema(tags=["Admin"])

@@ -16,6 +16,7 @@ from apps.core.error_codes import ApplicationError, ErrorCodes
 from apps.core.response import success_response
 from apps.core.schema import envelope
 from apps.orders.selectors import units_sold_subquery
+from apps.reviews.selectors import rating_average_subquery, rating_count_subquery
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,11 @@ def _published_products():
         Product.objects.filter(status=ProductStatus.ACTIVE, published=True)
         .select_related("brand", "category")
         .prefetch_related(*PRODUCT_LIST_PREFETCH)
-        .annotate(units_sold=units_sold_subquery())
+        .annotate(
+            units_sold=units_sold_subquery(),
+            rating_count=rating_count_subquery(),
+            rating_average=rating_average_subquery(),
+        )
     )
 
 

@@ -7,6 +7,7 @@ from apps.catalog.filters import ProductFilter
 from apps.catalog.models import Product, ProductStatus
 from apps.catalog.serializers import ProductListSerializer
 from apps.core.error_codes import ApplicationError, ErrorCodes
+from apps.reviews.selectors import with_ratings
 
 
 @extend_schema(
@@ -33,7 +34,7 @@ class ProductSearchView(ListAPIView):
             SearchVector("description", weight="D")
         search_query = SearchQuery(query)
 
-        return (
+        return with_ratings(
             Product.objects.filter(status=ProductStatus.ACTIVE, published=True)
             .annotate(rank=SearchRank(vector, search_query))
             .filter(rank__gt=0)
