@@ -307,6 +307,32 @@ def test_cod_fee_comes_from_configuration(
     assert Decimal(response.json()["data"]["order"]["cod_fee"]) == Decimal("25.00")
 
 
+def test_cod_fee_percentage_with_a_floor(settings):
+    from apps.payments.config import cod_fee_for
+
+    _cod_settings(settings, FEE_AMOUNT="15.00", FEE_PERCENT="2")
+    assert cod_fee_for(Decimal("469.50")) == Decimal("15.00")  # 9.39 is under the floor
+    assert cod_fee_for(Decimal("1200")) == Decimal("24")
+    assert cod_fee_for(Decimal("1012.50")) == Decimal("20")  # rounded to the pound
+    _cod_settings(settings, FEE_AMOUNT="15.00", FEE_PERCENT="0")
+    assert cod_fee_for(Decimal("5000")) == Decimal("15.00")  # flat fee when no percentage
+
+
+def test_cod_percentage_fee_lands_on_the_order(
+    settings, authenticated_client, product_with_variant_and_stock, address, shipping_setup
+):
+    _cod_settings(settings, FEE_AMOUNT="1.00", FEE_PERCENT="2")
+    variant = product_with_variant_and_stock["variant"]
+
+    response = _checkout(authenticated_client, variant, address, shipping_setup)
+
+    assert response.status_code == 201
+    order = response.json()["data"]["order"]
+    payable = Decimal(order["grand_total"]) - Decimal(order["cod_fee"])
+    expected = max(Decimal("1.00"), (payable * 2 / 100).quantize(Decimal("1")))
+    assert Decimal(order["cod_fee"]) == expected
+
+
 def test_cod_below_the_minimum_is_refused(
     settings, authenticated_client, product_with_variant_and_stock, address, shipping_setup
 ):

@@ -24,13 +24,24 @@ class PaymentMethodSerializer(serializers.Serializer):
     cod_fee = serializers.SerializerMethodField()
 
     def get_cod_fee(self, spec) -> str | None:
-        """The surcharge, as a string, or null. Only COD has one today."""
+        """The surcharge (its minimum when it is a percentage), as a string, or null. Only COD has one today."""
         if spec.method != "cod":
             return None
         from apps.payments.config import cod_limits
 
         fee, _minimum, _maximum = cod_limits()
         return str(fee)
+
+    cod_fee_percent = serializers.SerializerMethodField()
+
+    def get_cod_fee_percent(self, spec) -> str | None:
+        """COD only: the fee as a percentage of the order ("2"), or null when it is a flat fee."""
+        if spec.method != "cod":
+            return None
+        from apps.payments.config import cod_fee_percent
+
+        percent = cod_fee_percent()
+        return f"{percent.normalize():f}" if percent > 0 else None
 
     deposit_amount = serializers.SerializerMethodField()
     deposit_routes = serializers.SerializerMethodField()

@@ -655,7 +655,10 @@ PAYMENT_PROVIDERS = {
     # commercial decisions, not code.
     "COD": {
         "ENABLED": config("COD_ENABLED", default=True, cast=bool),
+        # The COD fee is FEE_PERCENT of the order (products after discounts,
+        # plus shipping), never less than FEE_AMOUNT. FEE_PERCENT 0 = a flat FEE_AMOUNT.
         "FEE_AMOUNT": config("COD_FEE_AMOUNT", default="15.00"),
+        "FEE_PERCENT": config("COD_FEE_PERCENT", default="0"),
         "MIN_ORDER_AMOUNT": config("COD_MIN_ORDER_AMOUNT", default="0.00"),
         # 0 means no ceiling.
         "MAX_ORDER_AMOUNT": config("COD_MAX_ORDER_AMOUNT", default="50000.00"),

@@ -252,12 +252,13 @@ def calculate_totals(
 
     cod_fee = _zero(currency)
     if payment_method == PaymentMethodSnapshot.COD:
-        fee, minimum, maximum = payment_config.cod_limits()
-        cod_fee = quantize_money(Money(fee, currency))
+        _fee, minimum, maximum = payment_config.cod_limits()
 
         # Checked against the order's own value, before the COD fee is added —
         # a minimum that the fee itself satisfies would be no minimum at all.
         payable = (discounted_subtotal + tax_total + shipping_total).amount
+        # A share of that value, with a floor (payment_config.cod_fee_for).
+        cod_fee = quantize_money(Money(payment_config.cod_fee_for(payable), currency))
         if minimum and payable < minimum:
             raise ApplicationError(
                 ErrorCodes.PAYMENT_METHOD_NOT_AVAILABLE,

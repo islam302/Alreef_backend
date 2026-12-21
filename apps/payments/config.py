@@ -381,6 +381,30 @@ def enabled_method_codes() -> list:
     return [spec.method for spec in enabled_methods()]
 
 
+def cod_fee_percent():
+    """The COD fee as a share of the order, a Decimal percentage (0 = flat fee only)."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        value = Decimal(str(provider_config("COD").get("FEE_PERCENT", "0") or "0"))
+    except InvalidOperation:
+        return Decimal("0")
+    return value if value > 0 else Decimal("0")
+
+
+def cod_fee_for(payable):
+    """
+    The COD fee for an order worth `payable` (products after discounts, plus
+    shipping, before the fee itself): FEE_PERCENT of it, rounded to the whole
+    pound, and never under FEE_AMOUNT.
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+
+    minimum_fee, _minimum, _maximum = cod_limits()
+    share = (Decimal(str(payable)) * cod_fee_percent() / Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return max(minimum_fee, share)
+
+
 def cod_limits():
     """
     `(fee, minimum, maximum)` for cash on delivery, as Decimals.
