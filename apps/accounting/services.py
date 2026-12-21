@@ -114,7 +114,13 @@ def order_figures(order: Order, default_shipping: Decimal | None = None, return_
         revenue = product_cost = ZERO
         # The courier charges its return fee, not the delivery price, for a
         # parcel it brings back; nothing at all if it never left the shop.
-        shipping = Decimal(return_cost) if order.shipped_at else ZERO
+        # The courier's own figure for this order wins over the default.
+        if not order.shipped_at:
+            shipping = ZERO
+        elif order.return_cost is not None:
+            shipping = order.return_cost
+        else:
+            shipping = Decimal(return_cost)
 
     cash = courier_cash(order, stage)
     # What settling this order with the courier moves: the cash it collected

@@ -265,6 +265,13 @@ def test_the_return_fee_is_a_setting(authenticated_client, staff_client, costed_
     assert staff_client.patch(SETTINGS, {"return_cost_per_order": "-1"}, format="json").status_code == 400
 
 
+def test_the_couriers_own_return_cost_wins(authenticated_client, staff_client, costed_variant, address, shipping_setup):
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    Order.objects.filter(pk=order.pk).update(status=OrderStatus.RETURNED, shipped_at=timezone.now(), return_cost=Decimal("83.00"))
+    order.refresh_from_db()
+    assert services.order_figures(order)["shipping_cost"] == Decimal("83.00")
+
+
 def test_courier_endpoints_are_staff_only(api_client, authenticated_client):
     for client in (api_client, authenticated_client):
         assert client.get(COURIER_DUES).status_code in (401, 403)

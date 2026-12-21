@@ -137,6 +137,10 @@ class Order(BaseModel):
     # What the courier charges us for this order (apps.accounting), fixed when
     # it is placed so a later change to the rate does not rewrite old months.
     shipping_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # What the courier actually charged to bring this order back (its return
+    # fee plus any weight charge), from its statement. Null = the shop's
+    # default return cost (AccountingSettings.return_cost_per_order).
+    return_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     # When we paid the supplier for this order's goods (apps.accounting).
     # Null = still owed.
     supplier_paid_at = models.DateTimeField(null=True, blank=True, db_index=True)
