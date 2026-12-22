@@ -94,6 +94,32 @@ def test_staff_confirming_a_cod_order_records_its_deposit_not_the_cash(deposit_o
     assert order.payments.get(provider="cod").status == PaymentStatus.PENDING
 
 
+def test_confirming_a_cod_order_without_a_deposit_adds_and_records_it(deposit_on, staff_client, product_with_variant_and_stock, governorate, shipping_setup):  # noqa: F811
+    """An order placed while the deposit had a minimum has no deposit row (ORD-…-00024)."""
+    order, _, _ = _cod_order(product_with_variant_and_stock, governorate, shipping_setup)
+    order.payments.exclude(provider="cod").delete()
+    order.payments.filter(provider="cod").update(amount=order.grand_total.amount)
+    total = order.grand_total.amount
+
+    response = _set_status(staff_client, order, "confirmed")
+    assert response.status_code == 200, response.content
+    order.refresh_from_db()
+    assert order.status == OrderStatus.CONFIRMED
+    deposit = order.payments.exclude(provider="cod").get()
+    assert deposit.status == PaymentStatus.CAPTURED
+    assert deposit.amount.amount == Decimal("100.00")
+    assert (deposit.metadata or {}).get("role") == "deposit"
+    cod = order.payments.get(provider="cod")
+    assert cod.status == PaymentStatus.PENDING
+    assert cod.amount.amount == total - Decimal("100.00")
+
+
+def test_confirming_a_cod_order_with_its_deposit_adds_no_second_one(deposit_on, staff_client, product_with_variant_and_stock, governorate, shipping_setup):  # noqa: F811
+    order, _, _ = _cod_order(product_with_variant_and_stock, governorate, shipping_setup)
+    assert _set_status(staff_client, order, "confirmed").status_code == 200
+    assert order.payments.exclude(provider="cod").count() == 1
+
+
 def test_an_unpaid_transfer_order_cannot_skip_confirmation(instapay_on, staff_client, product_with_variant_and_stock, governorate, shipping_setup):
     order, payment = _transfer_order(product_with_variant_and_stock, governorate, shipping_setup)
     response = _set_status(staff_client, order, "processing")

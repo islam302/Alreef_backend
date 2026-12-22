@@ -236,6 +236,7 @@ def _confirm_with_transfer_received(order: Order, *, changed_by=None, note: str 
 
     if order.status != OrderStatus.PENDING:
         return None
+    _add_missing_cod_deposit(order)
     non_cash = order.payments.exclude(provider="cod")
     paid = payment_state.SETTLED | {PaymentStatus.AUTHORIZED}
     if not non_cash.exists() or non_cash.filter(status__in=paid).exists():
@@ -254,6 +255,44 @@ def _confirm_with_transfer_received(order: Order, *, changed_by=None, note: str 
         # recorded, so the plain transition passes the payment guard.
         return transition_status(order, OrderStatus.CONFIRMED, changed_by=changed_by, note=note)
     return order
+
+
+def _add_missing_cod_deposit(order: Order) -> None:
+    """
+    A COD order that never asked for the confirmation deposit gets one now.
+
+    The owner confirms a COD order once its 100 EGP deposit has come. An order
+    placed while the deposit was only asked for above a minimum (ORD-…-00024,
+    289 EGP) had no deposit row, so confirming it recorded nothing and the
+    courier kept collecting the full total. Confirming now adds the deposit on
+    the first configured transfer route, takes it off what the courier
+    collects, and the caller records it as received like any other deposit.
+    Nothing is added when deposits are switched off, the order already has one
+    (paid or not), or its total does not exceed the deposit.
+    """
+    from apps.orders.editing import _follow_with_payments
+    from apps.payments import config as payment_config
+    from apps.payments.models import PaymentStatus
+    from apps.payments.services import create_payment_for_order
+
+    if order.payment_method != PaymentMethodSnapshot.COD or not payment_config.cod_deposit_required():
+        return
+    if order.payments.exclude(provider="cod").exclude(
+        status__in=(PaymentStatus.CANCELLED, PaymentStatus.FAILED, PaymentStatus.EXPIRED)
+    ).exists():
+        return
+    amount = payment_config.cod_deposit_amount()
+    if order.grand_total.amount <= amount:
+        return
+    route = payment_config.deposit_routes()[0]
+    create_payment_for_order(
+        order=order,
+        provider_code=route["code"],
+        method=route["method"],
+        amount=Money(amount, order.grand_total.currency),
+        metadata={"role": "deposit", "added_on_confirm": True},
+    )
+    _follow_with_payments(order, order.grand_total)
 
 
 @transaction.atomic
