@@ -268,18 +268,16 @@ def _add_missing_cod_deposit(order: Order) -> None:
     the first configured transfer route, takes it off what the courier
     collects, and the caller records it as received like any other deposit.
     Nothing is added when deposits are switched off, the order already has one
-    (paid or not), or its total does not exceed the deposit.
+    (in any state), or its total does not exceed the deposit.
     """
     from apps.orders.editing import _follow_with_payments
     from apps.payments import config as payment_config
-    from apps.payments.models import PaymentStatus
     from apps.payments.services import create_payment_for_order
 
     if order.payment_method != PaymentMethodSnapshot.COD or not payment_config.cod_deposit_required():
         return
-    if order.payments.exclude(provider="cod").exclude(
-        status__in=(PaymentStatus.CANCELLED, PaymentStatus.FAILED, PaymentStatus.EXPIRED)
-    ).exists():
+    if order.payments.exclude(provider="cod").exists():
+        # One exists, in whatever state: the caller records that one.
         return
     amount = payment_config.cod_deposit_amount()
     if order.grand_total.amount <= amount:
