@@ -12,9 +12,10 @@ Which orders count:
     confirmed … out_for_delivery in progress: expected, not yet collected
     delivered, return_requested,
     partially_refunded           delivered
-    returned, refunded           the goods came back: no revenue, no product
-                                 cost, but the courier is still owed if it
-                                 shipped.
+    returned, refunded           the goods came back: no product cost, the
+                                 courier is still owed if it shipped, and the
+                                 only revenue is a deposit the shop received
+                                 (it is kept, not refunded).
 
 Costs come from the snapshots taken when the order was placed; an order from
 before they existed falls back to the size's current cost and the current
@@ -111,7 +112,10 @@ def order_figures(order: Order, default_shipping: Decimal | None = None, return_
     if stage == "not_counted":
         revenue = product_cost = shipping = ZERO
     elif stage == "returned":
-        revenue = product_cost = ZERO
+        # The goods came back, but a deposit the shop received is kept: it
+        # pays the courier's return fee and the rest is the shop's.
+        revenue = deposit_paid(order)
+        product_cost = ZERO
         # The courier charges its return fee, not the delivery price, for a
         # parcel it brings back; nothing at all if it never left the shop.
         # The courier's own figure for this order wins over the default.

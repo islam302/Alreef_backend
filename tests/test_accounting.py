@@ -272,6 +272,23 @@ def test_the_couriers_own_return_cost_wins(authenticated_client, staff_client, c
     assert services.order_figures(order)["shipping_cost"] == Decimal("83.00")
 
 
+def test_a_returned_order_keeps_its_deposit_less_the_return_fee(authenticated_client, costed_variant, address, shipping_setup):
+    from apps.payments.models import Payment
+
+    order = _place(authenticated_client, costed_variant, address, shipping_setup)
+    Order.objects.filter(pk=order.pk).update(status=OrderStatus.RETURNED, shipped_at=timezone.now(), return_cost=Decimal("50.00"))
+    payment = Payment.objects.filter(order=order).first()
+    Payment.objects.create(
+        order=order, provider=payment.provider, method="mobile_wallet", amount=Decimal("100.00"),
+        status="captured", metadata={"role": "deposit"},
+    )
+    order.refresh_from_db()
+    figures = services.order_figures(order)
+    assert figures["revenue"] == Decimal("100.00")
+    assert figures["product_cost"] == Decimal("0.00")
+    assert figures["profit"] == Decimal("50.00")
+
+
 def test_courier_endpoints_are_staff_only(api_client, authenticated_client):
     for client in (api_client, authenticated_client):
         assert client.get(COURIER_DUES).status_code in (401, 403)
