@@ -86,8 +86,8 @@ def test_item_fields(api_client, catalogue):
     small, large = items["SIDR-250G"], items["SIDR-1KG"]
 
     assert small.findtext(f"{G}item_group_id") == "P-MOUNTAIN-SIDR"
-    assert small.findtext("title") == "عسل سدر & <جبلي> 250 جم"
-    assert large.findtext("title") == "عسل سدر & <جبلي> 1 كجم"
+    assert small.findtext("title") == "عسل سدر & <جبلي> 250 جم - عسل نحل - الريف"
+    assert large.findtext("title") == "عسل سدر & <جبلي> 1 كيلو - عسل نحل - الريف"
     # A thin description keeps the shop's text first and gains page facts.
     desc = small.findtext("description")
     assert desc.startswith("عسل طبيعي & أصلي")

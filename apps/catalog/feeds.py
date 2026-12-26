@@ -23,6 +23,7 @@ from django.http import HttpResponse
 from django.utils.html import strip_tags
 from django.views.decorators.http import require_GET
 
+from apps.catalog.feed_titles import item_title, weight_range
 from apps.catalog.views import _published_products
 from apps.core.frontend_links import canonical_storefront_url
 from apps.inventory.services import get_or_create_item
@@ -49,7 +50,6 @@ DELIVERY_LINE = "توصيل لكل محافظات مصر، والدفع عند �
 INFANT_NOTE = "العسل مش مناسب للأطفال أقل من سنة."
 SHIPPING_COUNTRY = "EG"
 
-MAX_TITLE = 150
 MAX_DESCRIPTION = 5000
 MAX_ADDITIONAL_IMAGES = 10
 
@@ -73,6 +73,9 @@ def _money(money) -> str:
 
 
 def _size_label(variant) -> str:
+    between = weight_range(variant)
+    if between:
+        return "من {} لـ {} كجم".format(*between)
     grams = variant.weight_grams
     if grams:
         if grams >= 1000 and grams % 1000 == 0:
@@ -216,14 +219,13 @@ def build_feed(request) -> bytes:
                 # Merchant Center rejects an item without an image.
                 continue
 
-            label = _size_label(variant) if many_sizes or variant.weight_grams else ""
-            title = f"{product.name_ar} {label}".strip()
+            title = item_title(product, variant, brand=BRAND, honey=_is_honey(product))
             query = {"size": variant.weight_grams} if many_sizes and variant.weight_grams else {}
 
             item = ET.SubElement(channel, "item")
             _g(item, "id", variant.sku)
             _g(item, "item_group_id", product.sku or product.pk)
-            ET.SubElement(item, "title").text = _clean(title)[:MAX_TITLE]
+            ET.SubElement(item, "title").text = _clean(title)
             ET.SubElement(item, "description").text = _clean(_description(product, own, _size_label(variant)))[:MAX_DESCRIPTION]
             ET.SubElement(item, "link").text = canonical_storefront_url(f"/product/{product.slug}", **query)
             _g(item, "image_link", request.build_absolute_uri(images[0].image.url))
