@@ -25,6 +25,7 @@ from django.utils.html import strip_tags
 from django.views.decorators.http import require_GET
 
 from apps.catalog.feed_titles import item_title, weight_range
+from apps.catalog.models import VideoProvider
 from apps.catalog.views import _published_products
 from apps.core.frontend_links import canonical_storefront_url
 from apps.inventory.services import get_or_create_item
@@ -34,7 +35,7 @@ G_NS = "http://base.google.com/ns/1.0"
 ET.register_namespace("g", G_NS)
 
 FEED_CACHE_SECONDS = 30 * 60
-FEED_CACHE_KEY = "feeds:google-merchant:v3:{host}"
+FEED_CACHE_KEY = "feeds:google-merchant:v4:{host}"
 
 BRAND = "الريف"
 SHOP_DESCRIPTION = "عسل نحل طبيعي ومنتجات النحل من الريف"
@@ -57,6 +58,9 @@ SHIPPING_COUNTRY = "EG"
 
 MAX_DESCRIPTION = 5000
 MAX_ADDITIONAL_IMAGES = 10
+# Google reads at most ten videos of 6 to 240 seconds for one product.
+MAX_VIDEOS = 10
+MIN_VIDEO_SECONDS, MAX_VIDEO_SECONDS = 6, 240
 
 # Characters XML 1.0 cannot carry at all (escaping does not help with these).
 _XML_ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
@@ -179,6 +183,24 @@ def _images_for(product, variant):
     if own or shared:
         return _clean_photos(sorted(own, key=key) + sorted(shared, key=key))
     return _clean_photos(sorted(images, key=key))
+
+
+def _video_links(product) -> list[str]:
+    """
+    The product's videos (Django admin: product > videos) as Merchant Center takes
+    them: a public YouTube link or the video file itself. A Vimeo link is a page
+    with a player, which Google refuses, and a length known to be outside its
+    limits would only add a warning, so both are left out.
+    """
+    links = []
+    for video in sorted(product.videos.all(), key=lambda v: (v.sort_order, v.pk)):
+        seconds = video.duration_seconds
+        if video.provider == VideoProvider.VIMEO:
+            continue
+        if seconds is not None and not MIN_VIDEO_SECONDS <= seconds <= MAX_VIDEO_SECONDS:
+            continue
+        links.append(video.video_url)
+    return links[:MAX_VIDEOS]
 
 
 # Names with «عسل» that are not bee honey: «عسل أسود» is sugar-cane molasses.
@@ -314,7 +336,7 @@ def build_feed(request) -> bytes:
     free_from = uniform_free_shipping_threshold()
     category_paths = {}
 
-    for product in _published_products().order_by("pk"):
+    for product in _published_products().prefetch_related("videos").order_by("pk"):
         variants = sorted(
             (v for v in product.variants.all() if v.is_active),
             key=lambda v: (v.sort_order, v.pk),
@@ -323,6 +345,7 @@ def build_feed(request) -> bytes:
         own = _clean(strip_tags(product.description or product.seo_description or product.short_description or ""))
         own = _about_the_product(own)
         google_category = _google_category(product)
+        videos = _video_links(product)
         if product.category_id not in category_paths:
             category_paths[product.category_id] = _category_path(product.category)
         size_options = _size_options(variants)
@@ -345,6 +368,8 @@ def build_feed(request) -> bytes:
             _g(item, "image_link", request.build_absolute_uri(images[0].image.url))
             for extra in images[1 : 1 + MAX_ADDITIONAL_IMAGES]:
                 _g(item, "additional_image_link", request.build_absolute_uri(extra.image.url))
+            for video_url in videos:
+                _g(item, "video_link", video_url)
 
             in_stock = not get_or_create_item(variant).is_out_of_stock
             _g(item, "availability", "in_stock" if in_stock else "out_of_stock")

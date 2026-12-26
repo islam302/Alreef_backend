@@ -5,7 +5,9 @@ from decimal import Decimal
 import pytest
 from django.utils import timezone
 
-from apps.catalog.models import Product, ProductImage, ProductStatus, ProductType, ProductVariant
+from apps.catalog.models import (
+    Product, ProductImage, ProductStatus, ProductType, ProductVariant, ProductVideo, VideoProvider,
+)
 from apps.inventory.models import Batch
 from apps.inventory.services import get_or_create_item
 from apps.shipping.models import RateCalculationType, ShippingMethod, ShippingRate, ShippingZone
@@ -152,6 +154,28 @@ def test_shipping_is_given_only_for_a_single_flat_fee(api_client, catalogue, gov
     )
     cache.clear()
     assert _feed(api_client)["SIDR-250G"].find(f"{G}shipping") is None
+
+
+def test_a_products_videos_are_on_every_size_and_only_the_kinds_google_takes(api_client, catalogue):
+    assert _feed(api_client)["SIDR-250G"].find(f"{G}video_link") is None
+
+    from django.core.cache import cache
+
+    def video(url, provider, seconds, order):
+        ProductVideo.objects.create(
+            product=catalogue["product"], video_url=url, provider=provider, duration_seconds=seconds, sort_order=order,
+        )
+
+    video("https://cdn.example.test/jar.mp4", VideoProvider.SELF_HOSTED, None, 2)
+    video("https://www.youtube.com/watch?v=abcdefghijk", VideoProvider.YOUTUBE, 23, 1)
+    video("https://vimeo.com/1", VideoProvider.VIMEO, 30, 3)
+    video("https://www.youtube.com/watch?v=tooshort000", VideoProvider.YOUTUBE, 4, 4)
+    cache.clear()
+    items = _feed(api_client)
+    for sku in ("SIDR-250G", "SIDR-1KG"):
+        assert [e.text for e in items[sku].findall(f"{G}video_link")] == [
+            "https://www.youtube.com/watch?v=abcdefghijk", "https://cdn.example.test/jar.mp4",
+        ]
 
 
 def test_feed_is_cached(api_client, catalogue):
