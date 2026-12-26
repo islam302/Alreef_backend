@@ -84,6 +84,28 @@ def _size_label(variant) -> str:
     return variant.name_suffix or ""
 
 
+# «من 2.5 لـ 3 كيلو»: sold by the piece, so there is no exact weight to price by.
+_WEIGHT_RANGE = re.compile(r"\d\s*(?:لـ|إلى|الى|-|–)\s*\d")
+_VOLUME = re.compile(r"(\d+)\s*مل")
+# A 30 g jar priced per kilo helps nobody, so small jars give no unit price.
+MIN_UNIT_PRICE_GRAMS = 100
+
+
+def _unit_pricing(variant):
+    """
+    (measure, base) for Google's price per kilo or litre, or None.
+    Google does the sum itself, from the price actually charged
+    (support.google.com/merchants/answer/6324455 and /6324490).
+    """
+    suffix = variant.name_suffix or ""
+    if variant.weight_grams:
+        if variant.weight_grams < MIN_UNIT_PRICE_GRAMS or _WEIGHT_RANGE.search(suffix):
+            return None
+        return f"{variant.weight_grams} g", "1 kg"
+    volume = _VOLUME.search(suffix)
+    return (f"{int(volume.group(1))} ml", "1 l") if volume else None
+
+
 def _flat_shipping_price():
     """
     The one delivery fee the shop charges everywhere, or None.
@@ -272,6 +294,10 @@ def build_feed(request) -> bytes:
                 _g(item, "product_type", category_paths[product.category_id])
             if variant.weight_grams:
                 _g(item, "product_weight", f"{variant.weight_grams} g")
+            unit_pricing = _unit_pricing(variant)
+            if unit_pricing:
+                _g(item, "unit_pricing_measure", unit_pricing[0])
+                _g(item, "unit_pricing_base_measure", unit_pricing[1])
             size = _size_label(variant)
             if size:
                 _g(item, "size", size)
