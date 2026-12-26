@@ -44,11 +44,14 @@ SHOP_DESCRIPTION = "عسل نحل طبيعي ومنتجات النحل من ال
 GOOGLE_PRODUCT_CATEGORY = "Food, Beverages & Tobacco > Food Items > Condiments & Sauces > Honey"
 OIL_PRODUCT_CATEGORY = "Food, Beverages & Tobacco > Food Items > Cooking & Baking Ingredients > Cooking Oils"
 # A description shorter than this is padded with the facts the product page
-# states anyway (size, delivery, the under-one-year honey note), because
-# Merchant Center flags thin descriptions as missing details and shows the
-# item less.
+# states anyway (size, the under-one-year honey note), because Merchant Center
+# flags thin descriptions as missing details and shows the item less.
 THIN_DESCRIPTION = 120
-DELIVERY_LINE = "توصيل لكل محافظات مصر، والدفع عند الاستلام متاح."
+# What Google does not want in a description: links, prices, delivery, payment
+# and dates (support.google.com/merchants/answer/6324468).
+_NOT_THE_PRODUCT = re.compile(
+    r"https?://|ج\.م|شحن|توصيل|بنوصّل|الدفع|لفترة محدودة|العرض لحد|في الجدول"
+)
 INFANT_NOTE = "العسل مش مناسب للأطفال أقل من سنة."
 SHIPPING_COUNTRY = "EG"
 
@@ -245,17 +248,37 @@ def _google_category(product) -> str:
     return ""
 
 
+def _about_the_product(text: str) -> str:
+    """
+    The description without the sentences that are about the shop: whole
+    sentences go, never part of one, together with a question or heading left
+    without its answer. Allergy and under-one-year notes stay.
+    """
+    kept = []
+    for line in filter(None, map(str.strip, text.splitlines())):
+        good = []
+        for sentence in re.split(r"(?<=[.؟!])\s+", line):
+            if not _NOT_THE_PRODUCT.search(sentence):
+                good.append(sentence)
+            elif good and good[-1].endswith("؟"):
+                good.pop()
+        if good:
+            kept.append(" ".join(good))
+        elif kept and kept[-1].endswith(":") and not line.startswith("-"):
+            kept.pop()  # a heading with nothing left under it
+    return "\n".join(kept)
+
+
 def _description(product, own: str, label: str) -> str:
     """The shop's own text, padded with page facts only when it is thin."""
     if len(own) >= THIN_DESCRIPTION:
-        return own
+        return f"{own}\n{INFANT_NOTE}" if _is_honey(product) and "أقل من سنة" not in own else own
     lead = (own or product.name_ar or "").strip()
     if lead and lead[-1] not in ".!؟?":
         lead += "."
     parts = [lead]
     if label:
         parts.append(f"العبوة: {label}.")
-    parts.append(DELIVERY_LINE)
     if _is_honey(product):
         parts.append(INFANT_NOTE)
     return " ".join(p.strip() for p in parts if p and p.strip())
@@ -298,6 +321,7 @@ def build_feed(request) -> bytes:
         )
         many_sizes = len(variants) > 1
         own = _clean(strip_tags(product.description or product.seo_description or product.short_description or ""))
+        own = _about_the_product(own)
         google_category = _google_category(product)
         if product.category_id not in category_paths:
             category_paths[product.category_id] = _category_path(product.category)

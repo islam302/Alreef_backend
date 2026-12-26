@@ -91,7 +91,7 @@ def test_item_fields(api_client, catalogue):
     # A thin description keeps the shop's text first and gains page facts.
     desc = small.findtext("description")
     assert desc.startswith("عسل طبيعي & أصلي")
-    assert "توصيل لكل محافظات مصر" in desc and "أقل من سنة" in desc
+    assert "العبوة: 250 جم." in desc and "أقل من سنة" in desc
     assert small.findtext(f"{G}size")
     assert small.findtext("link") == "https://shop.example.test/product/mountain-sidr?size=250"
     assert large.findtext("link") == "https://shop.example.test/product/mountain-sidr?size=1000"
