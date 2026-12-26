@@ -10,6 +10,11 @@ lists image/webp and the sibling exists, and with the original otherwise
 (deploy/nginx/conf.d/default.conf). URLs, the API and the database are
 unchanged, so nothing that links to an image has to know.
 
+Two smaller copies sit beside it, `front.png.480.webp` and `front.png.800.webp`,
+for `/media/…/front.png?w=480` and `?w=800`: the storefront's srcset asks for
+them (src/utils/photoSrcSet.js), so a card on a phone does not download the
+1200 px copy. A missing one is answered with the full copy, then the original.
+
 Siblings are written when an image is saved (on commit, see apps.core.apps)
 and by `manage.py make_webp`, which the release runs to cover anything
 uploaded before this existed or changed outside Django. Never raises: a photo
@@ -25,17 +30,18 @@ logger = logging.getLogger(__name__)
 
 SOURCE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 MAX_EDGE = 1200
+WIDTHS = (480, 800)
 QUALITY = 80
 
 
-def sibling_of(path: str | os.PathLike) -> Path:
+def sibling_of(path: str | os.PathLike, width: int | None = None) -> Path:
     path = Path(path)
-    return path.with_name(path.name + ".webp")
+    return path.with_name(f"{path.name}.{width}.webp" if width else f"{path.name}.webp")
 
 
-def is_fresh(path: str | os.PathLike) -> bool:
+def is_fresh(path: str | os.PathLike, width: int | None = None) -> bool:
     """True when the sibling exists and is not older than the original."""
-    path, webp = Path(path), sibling_of(path)
+    path, webp = Path(path), sibling_of(path, width)
     try:
         return webp.stat().st_mtime >= path.stat().st_mtime
     except FileNotFoundError:
@@ -44,38 +50,55 @@ def is_fresh(path: str | os.PathLike) -> bool:
 
 def write_webp(path: str | os.PathLike, *, force: bool = False) -> bool:
     """
-    Write `path`'s WebP sibling. Returns True when one was written.
+    Write `path`'s WebP siblings. Returns True when at least one was written.
 
-    Skipped when the sibling is already fresh, or when it would not be
-    smaller than the original (then the original is the better file to send,
-    and a stale sibling is removed so nginx does not pick it).
+    Skipped when a sibling is already fresh, when a small one would be no
+    smaller in pixels than the original, or when the file would not be smaller
+    than the original (then the original is the better file to send). A sibling
+    older than the original is removed when it cannot be rewritten, so nginx
+    never picks a copy of the previous picture.
     """
     path = Path(path)
     if path.suffix.lower() not in SOURCE_SUFFIXES or not path.is_file():
         return False
-    if not force and is_fresh(path):
+    stale = [width for width in (None, *WIDTHS) if not is_fresh(path, width)]
+    wanted = [None, *WIDTHS] if force else stale
+    if not wanted:
         return False
-    webp = sibling_of(path)
-    tmp = webp.with_name(webp.name + ".tmp")
+    written = False
     try:
         from PIL import Image, ImageOps
 
         with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im)
-            im.thumbnail((MAX_EDGE, MAX_EDGE), Image.LANCZOS)
-            if im.mode not in ("RGB", "RGBA"):
-                im = im.convert("RGBA" if "A" in im.getbands() or "transparency" in im.info else "RGB")
-            im.save(tmp, "WEBP", quality=QUALITY, method=6)
+            wanted = [width for width in wanted if not width or max(im.size) > width]
+            if wanted:
+                im = ImageOps.exif_transpose(im)
+                if im.mode not in ("RGB", "RGBA"):
+                    im = im.convert("RGBA" if "A" in im.getbands() or "transparency" in im.info else "RGB")
+                for width in wanted:
+                    written = _write_copy(im.copy(), path, sibling_of(path, width), width or MAX_EDGE) or written
+    except Exception:  # noqa: BLE001 — a bad upload is served as it is, never breaks the save
+        logger.warning("webp copies of %s not written", path, exc_info=True)
+    for width in stale:
+        if not is_fresh(path, width):
+            sibling_of(path, width).unlink(missing_ok=True)
+    return written
+
+
+def _write_copy(im, path: Path, webp: Path, edge: int) -> bool:
+    from PIL import Image
+
+    tmp = webp.with_name(webp.name + ".tmp")
+    try:
+        im.thumbnail((edge, edge), Image.LANCZOS)
+        im.save(tmp, "WEBP", quality=QUALITY, method=6)
         if tmp.stat().st_size >= path.stat().st_size:
-            tmp.unlink(missing_ok=True)
             webp.unlink(missing_ok=True)
             return False
         os.replace(tmp, webp)
         return True
-    except Exception:  # noqa: BLE001 — a bad upload is served as it is, never breaks the save
-        logger.warning("webp copy of %s not written", path, exc_info=True)
+    finally:
         tmp.unlink(missing_ok=True)
-        return False
 
 
 def write_for_instance(instance) -> None:

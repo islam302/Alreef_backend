@@ -53,3 +53,41 @@ def test_command_covers_everything_under_media_root(tmp_path, settings):
     call_command("make_webp", stdout=out)
     assert sibling_of(src).exists()
     assert "1 written" in out.getvalue()
+
+
+def test_small_copies_for_srcset(tmp_path):
+    src = _png(tmp_path / "front.png", size=(1600, 1600))
+    assert write_webp(src) is True
+    for width in (480, 800):
+        copy = sibling_of(src, width)
+        assert copy.name == f"front.png.{width}.webp"
+        with Image.open(copy) as im:
+            assert im.size == (width, width)
+    assert sibling_of(src, 480).stat().st_size < sibling_of(src, 800).stat().st_size < sibling_of(src).stat().st_size
+    assert write_webp(src) is False
+
+
+def test_photos_that_already_have_the_full_copy_get_the_small_ones(tmp_path):
+    src = _png(tmp_path / "front.png", size=(1600, 1600))
+    write_webp(src)
+    full = sibling_of(src).read_bytes()
+    sibling_of(src, 480).unlink()
+    assert write_webp(src) is True
+    assert is_fresh(src, 480) and sibling_of(src).read_bytes() == full
+
+
+def test_a_small_photo_gets_no_bigger_named_copy(tmp_path):
+    src = _png(tmp_path / "small.png", size=(600, 600))
+    write_webp(src)
+    assert sibling_of(src, 480).exists() and not sibling_of(src, 800).exists()
+    assert write_webp(src) is False
+
+
+def test_a_replaced_photo_never_keeps_a_copy_of_the_old_one(tmp_path):
+    src = _png(tmp_path / "front.png", size=(1600, 1600))
+    write_webp(src)
+    newer = src.stat().st_mtime + 60
+    src.write_bytes(b"not an image")
+    os.utime(src, (newer, newer))
+    assert write_webp(src) is False
+    assert not any(sibling_of(src, width).exists() for width in (None, 480, 800))
