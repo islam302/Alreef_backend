@@ -222,6 +222,18 @@ def _is_honey(product) -> bool:
     return getattr(category, "slug", "") in HONEY_MIX_CATEGORIES or _is_bundle(product)
 
 
+def _size_options(variants) -> dict:
+    """
+    {variant pk: size} in the words of the product page's size buttons, when a
+    product has several sizes that can all be told apart; else {}
+    (support.google.com/merchants/answer/17085214).
+    """
+    options = {v.pk: _clean(v.name_suffix) or _size_label(v) for v in variants}
+    if len(options) < 2 or not all(options.values()) or len(set(options.values())) != len(options):
+        return {}
+    return options
+
+
 def _google_category(product) -> str:
     """Honey's node for honey, comb, honey mixes and honey bundles, cooking
     oils for oil, else none («عسل أسود» included): a wrong node hurts more
@@ -289,6 +301,7 @@ def build_feed(request) -> bytes:
         google_category = _google_category(product)
         if product.category_id not in category_paths:
             category_paths[product.category_id] = _category_path(product.category)
+        size_options = _size_options(variants)
 
         for variant in variants:
             images = _images_for(product, variant)
@@ -321,6 +334,11 @@ def build_feed(request) -> bytes:
 
             _g(item, "brand", BRAND)
             _g(item, "condition", "new")
+            if size_options:
+                _g(item, "item_group_title", _clean(product.name_ar)[:150])
+                option = _g(item, "variant_option", "")
+                _g(option, "name", "size")
+                _g(option, "value", size_options[variant.pk])
             if google_category:
                 _g(item, "google_product_category", google_category)
             if category_paths[product.category_id]:
