@@ -113,6 +113,28 @@ def _flat_shipping_price():
     return f"{amount} {currency}"
 
 
+def _is_offer_design(image) -> bool:
+    """The shop's offer designs carry a price and «شحن مجاني»; their files are
+    all named `offer-…`."""
+    return image.image.name.rsplit("/", 1)[-1].startswith("offer-")
+
+
+def _is_text_card(image) -> bool:
+    """The jar beside a panel of text («المكونات والمميزات…»), told by its alt text."""
+    return "مكونات" in (image.alt_text or "")
+
+
+def _clean_photos(images):
+    """
+    Google wants a photo of the product alone: no price, delivery offer or
+    added text, on the main image or the extra ones
+    (support.google.com/merchants/answer/6324350 and /6324370). Offer designs
+    and text cards are left out here, and stay on the site. A product with no
+    clean photo keeps what it has, because an item without an image is dropped.
+    """
+    return [i for i in images if not _is_offer_design(i) and not _is_text_card(i)] or images
+
+
 def _images_for(product, variant):
     """
     The size's own photos first, then the product's shared ones.
@@ -128,8 +150,8 @@ def _images_for(product, variant):
     own = [i for i in images if i.variant_id == variant.id]
     shared = [i for i in images if i.variant_id is None]
     if own or shared:
-        return sorted(own, key=key) + sorted(shared, key=key)
-    return sorted(images, key=key)
+        return _clean_photos(sorted(own, key=key) + sorted(shared, key=key))
+    return _clean_photos(sorted(images, key=key))
 
 
 # Names with «عسل» that are not bee honey: «عسل أسود» is sugar-cane molasses.
