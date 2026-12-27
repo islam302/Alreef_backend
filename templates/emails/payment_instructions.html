@@ -9,6 +9,6 @@
   <tr><td style="padding:12px 16px;color:#5b5b52;">{% if due_on_delivery %}دفعة تأكيد الطلب{% else %}المبلغ{% endif %}</td><td style="padding:12px 16px;font-weight:bold;">{{ amount }} ج.م</td></tr>
   <tr><td style="padding:12px 16px;color:#5b5b52;">اكتب في رسالة التحويل</td><td style="padding:12px 16px;font-weight:bold;" dir="ltr">{{ reference }}</td></tr>
 </table>
-<p>أول ما التحويل يوصلنا بنراجعه ونأكد الطلب ونبعتلك إيميل. طلبك محجوز {{ confirm_window_hours }} ساعة من وقت ما طلبت. لو التحويل ماوصلش فيهم، بيتلغي لوحده.</p>
+<p>أول ما التحويل يوصلنا بنراجعه ونأكد الطلب ونبعتلك إيميل. طلبك محجوز {{ confirm_window_hours }} ساعة من وقت ما طلبت. لو ما اتأكدناش من التحويل فيهم، بيتلغي لوحده. فلو حوّلت، ابعتلنا صورة التحويل واتساب.</p>
 {% if order_url %}<p style="margin:24px 0;"><a href="{{ order_url }}" style="display:inline-block;background:#174b3a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">تابع طلبك</a></p>{% endif %}
 {% endblock %}

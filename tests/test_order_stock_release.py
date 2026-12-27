@@ -216,7 +216,7 @@ def test_the_cancel_email_says_why_only_when_the_timer_did_it(
     calls = [c.kwargs for c in send.call_args_list if c.kwargs.get("template_name") == "order_cancelled"]
     assert len(calls) == 1
     html = render_to_string("emails/order_cancelled.html", calls[0]["context"])
-    assert ("التحويل ماوصلناش" in html) is by_timer
+    assert ("ماقدرناش نتأكد من وصول التحويل" in html) is by_timer
     assert "fake number" not in html
 
 

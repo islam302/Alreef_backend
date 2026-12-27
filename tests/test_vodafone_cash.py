@@ -131,6 +131,36 @@ def test_the_transfer_details_are_emailed(
     assert "طلبك محجوز 24 ساعة" in html and "بيتلغي لوحده" in html
 
 
+def test_a_changed_window_reaches_the_email_the_api_and_the_timer(
+    wallet_on, authenticated_client, product_with_variant_and_stock, address, shipping_setup,
+    django_capture_on_commit_callbacks,
+):
+    from datetime import timedelta
+
+    from django.template.loader import render_to_string
+    from django.utils import timezone
+
+    from apps.payments.tasks import release_unpaid_transfer_orders_task
+
+    wallet_on.PAYMENT_PROVIDERS = payment_providers_with(VODAFONE_CASH={**WALLET, "CONFIRM_WINDOW_HOURS": 48})
+    with mock.patch("apps.notifications.tasks.send_email_task.delay") as send, \
+            django_capture_on_commit_callbacks(execute=True):
+        data = _checkout(
+            authenticated_client, product_with_variant_and_stock["variant"], address, shipping_setup
+        ).json()["data"]
+    context = next(c.kwargs for c in send.call_args_list if c.kwargs.get("template_name") == "payment_instructions")["context"]
+    assert "طلبك محجوز 48 ساعة" in render_to_string("emails/payment_instructions.html", context)
+    assert data["payment"]["confirm_window_hours"] == 48
+    page = authenticated_client.get(f"{API}/orders/{data['order']['order_number']}/").json()["data"]
+    assert page["payment"]["confirm_window_hours"] == 48
+
+    payments = Payment.objects.filter(pk=data["payment"]["id"])
+    payments.update(created_at=timezone.now() - timedelta(hours=25))
+    assert release_unpaid_transfer_orders_task() == 0
+    payments.update(created_at=timezone.now() - timedelta(hours=49))
+    assert release_unpaid_transfer_orders_task() == 1
+
+
 def test_the_order_page_keeps_showing_where_to_pay(wallet_order, authenticated_client):
     number = wallet_order["order"]["order_number"]
     payment = authenticated_client.get(f"{API}/orders/{number}/").json()["data"]["payment"]
