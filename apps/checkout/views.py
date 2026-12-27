@@ -146,6 +146,9 @@ class CheckoutCreateView(IdempotentRequestMixin, APIView):
             "pay_to_name": payment.metadata.get("wallet_account_name") or payment.metadata.get("instapay_account_name", ""),
             "pay_link": payment.metadata.get("instapay_link", ""),
             "pay_reference": payment.metadata.get("transfer_reference", order.order_number),
+            # How long the order waits for the transfer before
+            # release_unpaid_transfer_orders_task cancels it: said on the page.
+            "confirm_window_hours": payment.metadata.get("confirm_window_hours"),
             # A COD deposit: this payment is the deposit, and the rest is paid
             # to the courier.
             "role": payment.metadata.get("role", ""),

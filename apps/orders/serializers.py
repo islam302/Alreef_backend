@@ -78,6 +78,8 @@ def payment_summary(order):
         "pay_to_name": metadata.get("wallet_account_name") or metadata.get("instapay_account_name", ""),
         "pay_link": metadata.get("instapay_link", ""),
         "pay_reference": metadata.get("transfer_reference", order.order_number),
+        # How long the order waits for its transfer before it is cancelled.
+        "confirm_window_hours": metadata.get("confirm_window_hours"),
         "role": metadata.get("role", ""),
         # The deposit, whichever payment is shown: how much, and whether it is in.
         "deposit": (

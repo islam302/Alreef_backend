@@ -127,6 +127,8 @@ def test_the_transfer_details_are_emailed(
 
     html = render_to_string("emails/payment_instructions.html", context)
     assert "فودافون كاش" in html and "01012345678" in html
+    # What the timer really does (release_unpaid_transfer_orders_task), not a call back.
+    assert "طلبك محجوز 24 ساعة" in html and "بيتلغي لوحده" in html
 
 
 def test_the_order_page_keeps_showing_where_to_pay(wallet_order, authenticated_client):
@@ -134,6 +136,8 @@ def test_the_order_page_keeps_showing_where_to_pay(wallet_order, authenticated_c
     payment = authenticated_client.get(f"{API}/orders/{number}/").json()["data"]["payment"]
     assert payment["provider"] == "vodafone_cash"
     assert payment["pay_to"] == "01012345678"
+    assert payment["confirm_window_hours"] == 24
+    assert wallet_order["payment"]["confirm_window_hours"] == 24
 
 
 def test_a_guest_can_pay_by_vodafone_cash(wallet_on, product_with_variant_and_stock, governorate, shipping_setup):

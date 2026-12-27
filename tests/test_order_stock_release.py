@@ -195,6 +195,31 @@ def test_an_unpaid_transfer_order_is_cancelled_after_its_window(gateway_payment,
     assert payment.order.status == OrderStatus.CANCELLED
 
 
+@pytest.mark.parametrize("by_timer", [True, False])
+def test_the_cancel_email_says_why_only_when_the_timer_did_it(
+    gateway_payment, django_capture_on_commit_callbacks, by_timer
+):
+    from django.template.loader import render_to_string
+
+    from apps.payments.tasks import release_unpaid_transfer_orders_task
+
+    payment = gateway_payment(provider="instapay", method="instapay", status=PaymentStatus.REQUIRES_ACTION)
+    Order.objects.filter(pk=payment.order_id).update(status=OrderStatus.PENDING, customer_email="buyer@example.com")
+    _age(payment, 25)
+    with mock.patch("apps.notifications.tasks.send_email_task.delay") as send, \
+            django_capture_on_commit_callbacks(execute=True):
+        if by_timer:
+            release_unpaid_transfer_orders_task()
+        else:
+            payment.order.refresh_from_db()
+            cancel_order(payment.order, reason="fake number")
+    calls = [c.kwargs for c in send.call_args_list if c.kwargs.get("template_name") == "order_cancelled"]
+    assert len(calls) == 1
+    html = render_to_string("emails/order_cancelled.html", calls[0]["context"])
+    assert ("التحويل ماوصلناش" in html) is by_timer
+    assert "fake number" not in html
+
+
 def test_a_transfer_order_inside_its_window_is_left_alone(gateway_payment):
     from apps.payments.tasks import release_unpaid_transfer_orders_task
 

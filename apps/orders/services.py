@@ -554,6 +554,14 @@ def _dispatch_status_notification(order: Order, new_status: str):
         context["was_paid"] = order.payments.filter(
             status__in=[PaymentStatus.CAPTURED, PaymentStatus.PARTIALLY_REFUNDED]
         ).exists()
+        # The one reason no person typed: the timer cancelled an order whose
+        # transfer never came. The customer is told that, and what to do.
+        from apps.payments.tasks import EXPIRED_TRANSFER_CANCEL_REASON
+
+        # Read from the history: cancel_order saves order.cancel_reason after this runs.
+        context["unpaid_in_time"] = order.status_history.filter(
+            to_status=OrderStatus.CANCELLED, note=EXPIRED_TRANSFER_CANCEL_REASON
+        ).exists()
     elif new_status == OrderStatus.SHIPPED:
         # The template has always had a place for the carrier and tracking
         # number; nothing filled it, so no shipped email ever showed them.
