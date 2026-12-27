@@ -540,7 +540,7 @@ def test_a_refused_deposit_email_is_guest_safe_and_in_pounds(deposit_on, staff_c
     assert "/track" in context["order_url"]
     html = render_to_string("emails/payment_failed.html", context)
     assert "ج.م" in html and "EGP" not in html and "/account/orders" not in html
-    assert "دفعة التأكيد" in html
+    assert "دفعة تأكيد الطلب" in html
 
 
 # ---------------------------------------------------------------------------
