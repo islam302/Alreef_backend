@@ -34,7 +34,7 @@ The response field `computed_badges` is `badges` (stored) + these computed ones 
 
 ## GET /api/v1/products/
 
-Auth: none. Paginated (`docs/api/pagination.md`). Search fields: `name_en, name_ar, sku, barcode, description` (via `?search=`). Ordering: `?ordering=price|-price|created_at|-created_at|name_en|-name_en` (default `-created_at`).
+Auth: none. Paginated (`docs/api/pagination.md`). Search fields: `name_en, name_ar, short_description, description, category name, sku, barcode` (via `?search=`, spelling folded by `apps/search/spelling.py`). Ordering: `?ordering=price|-price|created_at|-created_at|name_en|-name_en` (default `-created_at`).
 
 Query params (`ProductFilter`, `apps/catalog/filters.py`):
 
@@ -135,7 +135,7 @@ Auth: none (works for both logged-in users and anonymous sessions via `RecentlyV
 
 ## GET /api/v1/search/?q=
 
-Auth: none. Throttle: `search`. Postgres full-text search (`SearchVector`/`SearchRank`) across `name_en` (weight A), `name_ar` (A), `sku`/`barcode` (B), `brand__name`/`category__name_en` (C), `description` (D). Supports the same `ProductFilter` query params as `/products/` plus `?ordering=price|-price|created_at|-created_at|rank|-rank` (default: relevance/`-rank`).
+Auth: none. Throttle: `search`. Postgres full-text search (`SearchVector`/`SearchRank`) across `name_en` (weight A), `name_ar` (A), `sku`/`barcode` (B), `brand__name`/`category__name_en` (C), `description` (D), plus every product whose text holds all the words however they are spelled (`apps/search/spelling.py`). Supports the same `ProductFilter` query params as `/products/` plus `?ordering=price|-price|created_at|-created_at|rank|-rank` (default: name matches first, then `-rank`).
 
 `q` is **required** — omitting it raises `VALIDATION_ERROR` (400).
 

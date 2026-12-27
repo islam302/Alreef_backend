@@ -4,7 +4,7 @@ from django.db.models import Case, F, IntegerField, Q, Value, When
 from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import permissions
-from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.filters import OrderingFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.views import APIView
@@ -17,6 +17,7 @@ from apps.core.response import success_response
 from apps.core.schema import envelope
 from apps.orders.selectors import units_sold_subquery
 from apps.reviews.selectors import rating_average_subquery, rating_count_subquery
+from apps.search.spelling import SpellingSearchFilter, record_search
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,14 @@ RECOMMENDED_ORDERING = ["-offer_rank", "-best_rank", "-featured", "-created_at"]
 
 class StoreOrderingFilter(OrderingFilter):
     def get_ordering(self, request, queryset, view):
+        ordering = self.get_shop_ordering(request, queryset, view)
+        # In a search the products named so come before those that only mention
+        # it, unless the shopper sorted by something else (price, newest).
+        if "name_match" in queryset.query.annotations and ordering[0] in ("-units_sold", RECOMMENDED_ORDERING[0]):
+            return ["-name_match", *ordering]
+        return ordering
+
+    def get_shop_ordering(self, request, queryset, view):
         if request.query_params.get(self.ordering_param, "").strip() == "recommended":
             return RECOMMENDED_ORDERING
         ordering = super().get_ordering(request, queryset, view)
@@ -58,8 +67,8 @@ class ProductListView(ListAPIView):
     serializer_class = ProductListSerializer
     permission_classes = [permissions.AllowAny]
     filterset_class = ProductFilter
-    search_fields = ["name_en", "name_ar", "sku", "barcode", "description"]
-    filter_backends = [DjangoFilterBackend, SearchFilter, StoreOrderingFilter]
+    search_fields = ["search_text", "sku", "barcode"]  # search_text: apps.search.spelling
+    filter_backends = [DjangoFilterBackend, SpellingSearchFilter, StoreOrderingFilter]
     ordering_fields = ["price", "created_at", "name_en", "units_sold"]
     ordering = RECOMMENDED_ORDERING
 
@@ -88,6 +97,8 @@ class ProductListView(ListAPIView):
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
+        if request.query_params.get("search", "").strip():
+            record_search(self.paginator.page)
         serializer = self.get_serializer(page, many=True)
         return self.get_paginated_response(serializer.data)
 
