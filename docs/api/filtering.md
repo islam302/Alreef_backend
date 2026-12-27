@@ -30,6 +30,10 @@ Accepts every product filter above **plus** the required `q` param. Ranked by
 Postgres full-text search across name (EN/AR), SKU, barcode, brand name,
 category name, and description (see `apps/search/views.py`).
 
+Both this and `/products/?search=` forgive Arabic spelling (hamza, ة/ه, ى/ي,
+tashkeel, Arabic digits, a leading «ال»), need every word typed, and list
+products matched by name first (`apps/search/spelling.py`).
+
 ## Ordering
 
 Pass `?ordering=<field>` or `?ordering=-<field>` (descending). Supported
