@@ -214,6 +214,10 @@ class RecentlyViewedView(APIView):
 
         user = request.user if request.user.is_authenticated else None
         session_key = None if user else request.session.session_key
+        # No user and no session means no history. Filtering on a null key would
+        # match the rows of signed-in customers, which carry no session key.
+        if user is None and not session_key:
+            return success_response([])
         qs = RecentlyViewed.objects.filter(user=user) if user else RecentlyViewed.objects.filter(session_key=session_key)
         product_ids = list(qs.order_by("-viewed_at").values_list("product_id", flat=True)[:20])
         products = _published_products().filter(id__in=product_ids)

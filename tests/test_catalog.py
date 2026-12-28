@@ -321,3 +321,17 @@ def test_no_side_shot_when_only_other_sizes_remain(api_client, category, brand):
     row = next(p for p in api_client.get(PRODUCTS_URL).json()["data"]["results"] if p["slug"] == product.slug)
 
     assert row["secondary_image"] is None
+
+
+def test_recently_viewed_shows_a_visitor_without_a_session_nothing(
+    api_client, db, product_with_variant_and_stock, user
+):
+    """A signed-in customer's rows have no session key; a new guest has none either."""
+    from apps.catalog.models import RecentlyViewed
+
+    RecentlyViewed.objects.create(
+        user=user, session_key=None, product=product_with_variant_and_stock["product"]
+    )
+    response = api_client.get("/api/v1/products/recently-viewed/")
+    assert response.status_code == 200
+    assert response.json()["data"] == []
