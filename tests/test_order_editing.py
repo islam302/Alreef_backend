@@ -277,3 +277,25 @@ def test_cod_with_a_deposit(staff_client, product_with_variant_and_stock, govern
     assert deposit.metadata["due_on_delivery"] == str(cod.amount.amount)
     # Pending: the extra jar is held, not yet taken off the shelf.
     assert _shelf(variant) == 10
+
+
+def test_cash_fee_follows_the_new_total(staff_client, order, product_with_variant_and_stock, settings):
+    """
+    ORD-20261227-00035: two jars became one, and the buyer still owed the fee of
+    two. The fee is 2% of what the courier collects, never under 5.
+    """
+    settings.PAYMENT_PROVIDERS = {
+        **settings.PAYMENT_PROVIDERS,
+        "COD": {**settings.PAYMENT_PROVIDERS.get("COD", {}), "FEE_AMOUNT": "5", "FEE_PERCENT": "2"},
+    }
+    variant = product_with_variant_and_stock["variant"]
+    for quantity in (3, 1):
+        response = _edit(staff_client, order, {"items": [{"variant_id": variant.id, "quantity": quantity}]})
+        assert response.status_code == 200, response.content
+        order.refresh_from_db()
+        payable = order.subtotal.amount + order.shipping_total.amount + order.tax_total.amount
+        fee = max(Decimal("5"), (payable * 2 / 100).quantize(Decimal("1"), rounding="ROUND_HALF_UP"))
+        assert order.cod_fee.amount == fee
+        assert order.grand_total.amount == payable + fee
+        assert response.json()["data"]["after"]["cod_fee"] == f"{fee:.2f}"
+        assert Payment.objects.get(order=order, provider="cod").amount == order.grand_total

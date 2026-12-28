@@ -375,13 +375,23 @@ def _reprice(order, lines, current, *, governorate, rewrite_lines: bool):
     elif free_shipping:
         shipping_total = _zero(currency)
 
-    grand_total = quantize_money(discounted + tax_total + shipping_total + order.cod_fee)
+    # The cash fee is a share of what the courier collects, so it follows the new
+    # lines and delivery (checkout.services does the same sum).
+    cod_fee = order.cod_fee
+    if order.payment_method == PaymentMethodSnapshot.COD:
+        from apps.payments import config as payment_config
+
+        cod_fee = quantize_money(Money(
+            payment_config.cod_fee_for((discounted + tax_total + shipping_total).amount), currency,
+        ))
+    grand_total = quantize_money(discounted + tax_total + shipping_total + cod_fee)
 
     order.subtotal = subtotal
     order.promotion_discount = promotion_discount
     order.coupon_discount = coupon_discount
     order.tax_total = tax_total
     order.shipping_total = shipping_total
+    order.cod_fee = cod_fee
     order.grand_total = grand_total
 
     if rewrite_lines:
@@ -431,7 +441,7 @@ def _follow_with_payments(order, grand_total: Money):
                     and p.status not in (PaymentStatus.CANCELLED, PaymentStatus.FAILED, PaymentStatus.EXPIRED)), None)
     deposit_amount = deposit.amount if deposit is not None else Money(Decimal("0"), order.currency)
     if grand_total < deposit_amount:
-        _refuse("الإجمالي الجديد هيبقى أقل من العربون اللي العميل دفعه.")
+        _refuse("الإجمالي الجديد هيبقى أقل من دفعة تأكيد الطلب اللي العميل دفعها.")
     due = quantize_money(grand_total - deposit_amount)
 
     for payment in payments:
