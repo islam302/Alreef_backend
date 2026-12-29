@@ -62,7 +62,7 @@ PRIVACY = {
 DEPOSIT_SECTION = (
     "دفعة تأكيد الطلب في الدفع عند الاستلام",
     "لو اخترت الدفع عند الاستلام، بنطلب دفعة تأكيد بتحوّلها فودافون كاش أو إنستاباي عشان نأكد الطلب. المبلغ بيظهرلك قبل ما تأكد، "
-    "وبيتخصم من إجمالي الطلب — يعني بتدفع الباقي بس عند الاستلام، ومفيش أي مبلغ زيادة.\n\n"
+    "وبيتخصم من إجمالي الطلب، يعني الدفعة مش مبلغ زيادة، وبتدفع الباقي عند الاستلام. ورسوم التحصيل في الدفع عند الاستلام 2% من قيمة الطلب (أقلها 5 ج.م)، وبتظهرلك قبل ما تأكد.\n\n"
     "• لو لغيت الطلب قبل ما يتشحن، أو اتلغى من عندنا: بترجعلك كاملة بنفس الطريقة اللي حوّلت بيها خلال 7 أيام.\n"
     "• لو المنتج رجع بسبب عيب أو فساد: بترجع مع باقي المبلغ.\n"
     "• لو الطلب اتشحن ورجعلنا من غير ما تستلمه: مابترجعش.",
@@ -257,4 +257,22 @@ def disclose_analytics(Page, PageSection):
         if body != section.body:
             PageSection.objects.filter(pk=section.pk).update(body=body)
             changed += 1
+    return changed
+
+
+# Cash on delivery has a collection fee, so "no extra amount" was not the whole
+# story. Swap just that sentence; one the team has reworded is left alone.
+COD_FEE_REWRITE = (
+    "وبيتخصم من إجمالي الطلب — يعني بتدفع الباقي بس عند الاستلام، ومفيش أي مبلغ زيادة.",
+    "وبيتخصم من إجمالي الطلب، يعني الدفعة مش مبلغ زيادة، وبتدفع الباقي عند الاستلام. ورسوم التحصيل في الدفع عند الاستلام 2% من قيمة الطلب (أقلها 5 ج.م)، وبتظهرلك قبل ما تأكد.",
+)
+
+
+def disclose_cod_fee(Page, PageSection):
+    """Name the collection fee in the refund policy's deposit section. Returns how many sections changed."""
+    old, new = COD_FEE_REWRITE
+    changed = 0
+    for section in PageSection.objects.filter(page__slug="refund-policy", title=DEPOSIT_SECTION[0], body__contains=old):
+        PageSection.objects.filter(pk=section.pk).update(body=section.body.replace(old, new))
+        changed += 1
     return changed
