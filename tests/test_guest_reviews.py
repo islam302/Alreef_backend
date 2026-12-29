@@ -191,3 +191,46 @@ def test_the_review_link_carries_no_token_before_delivery(product_with_variant_a
 
     order, _ = _guest_order(product_with_variant_and_stock, governorate, shipping_setup, deliver=False)
     assert review_url_for(order) == order_url_for(order)
+
+
+def test_the_review_link_gives_away_no_name_or_phone(delivered_guest_order):
+    """Whoever the message is forwarded to sees the order, never who placed it."""
+    import json
+
+    from django.core import signing
+
+    from apps.orders.guest import TOKEN_SALT, review_url_for
+
+    order, _ = delivered_guest_order
+    link = review_url_for(order)
+    token = link.split("#t=")[1]
+    assert signing.loads(token, salt=TOKEN_SALT) == {"o": order.pk, "n": order.order_number}
+    opened = json.dumps(APIClient().post(LOOKUP_URL, {"token": token}, format="json").json(), ensure_ascii=False)
+    for private in ("Guest Buyer", GUEST_PHONE, GUEST_PHONE[1:], "12 Tahrir St", "Downtown"):
+        assert private not in link and private not in opened
+
+
+def test_an_old_or_edited_review_link_opens_nothing(delivered_guest_order):
+    from datetime import timedelta
+
+    from django.utils import timezone
+    from freezegun import freeze_time
+
+    from apps.orders.guest import TOKEN_MAX_AGE, review_url_for
+
+    order, _ = delivered_guest_order
+    token = review_url_for(order).split("#t=")[1]
+    body = {"token": token, "order_item_id": order.items.get().id, "rating": 5}
+    assert _review({**body, "token": token[:-2] + "AA"}).status_code == 404
+    with freeze_time(timezone.now() + TOKEN_MAX_AGE + timedelta(hours=1)):
+        assert _review(body).status_code == 404
+    assert not Review.objects.exists()
+
+
+def test_only_staff_see_the_review_link_and_an_account_order_has_no_key(staff_client, delivered_guest_order, delivered_order):
+    guest_order, _ = delivered_guest_order
+    assert APIClient().get("/api/v1/admin-api/orders/").status_code in (401, 403)
+    rows = {r["order_number"]: r for r in staff_client.get("/api/v1/admin-api/orders/").json()["data"]["results"]}
+    assert "#t=" in rows[guest_order.order_number]["review_url"]
+    account_row = rows[delivered_order.order_number]
+    assert "#" not in account_row["review_url"] and account_row["review_url"] == account_row["order_url"]
