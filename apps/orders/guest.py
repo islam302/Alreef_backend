@@ -149,3 +149,19 @@ def order_url_for(order) -> str:
     if order.user_id:
         return frontend_url(f"/account/orders/{order.order_number}")
     return frontend_url("/track", order=order.order_number)
+
+
+def review_url_for(order) -> str:
+    """
+    The link in a review request: the same page as order_url_for, but a
+    delivered guest order opens by itself, with no phone to type. The token
+    checkout returned rides after the #, which a browser never sends to a
+    server, so it reaches no access log and no Referer. An account's order
+    still asks its owner to sign in.
+    """
+    from apps.orders.models import OrderStatus
+
+    url = order_url_for(order)
+    if order.user_id or order.status != OrderStatus.DELIVERED:
+        return url
+    return f"{url}#t={issue_access_token(order)}"

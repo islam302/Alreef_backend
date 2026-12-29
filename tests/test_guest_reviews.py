@@ -166,3 +166,28 @@ def test_staff_moderation_shows_guest_reviews(staff_client, delivered_guest_orde
     assert row["is_guest"] is True
     assert row["customer_name"] == "Guest Buyer"
     assert row["order_number"] == order.order_number
+
+
+def test_the_review_link_opens_the_order_without_a_phone(delivered_guest_order):
+    """The link staff paste into WhatsApp carries the order's own token after
+    the #, and that token both opens the order and accepts its review."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from apps.orders.guest import review_url_for
+
+    order, _ = delivered_guest_order
+    link = urlsplit(review_url_for(order))
+    assert link.path == "/track" and "t=" not in link.query
+    token = parse_qs(link.fragment)["t"][0]
+    opened = APIClient().post(LOOKUP_URL, {"token": token}, format="json")
+    assert opened.status_code == 200
+    assert opened.json()["data"]["order_number"] == order.order_number
+    item = order.items.get()
+    assert _review({"token": token, "order_item_id": item.id, "rating": 2}).status_code == 201
+
+
+def test_the_review_link_carries_no_token_before_delivery(product_with_variant_and_stock, governorate, shipping_setup):
+    from apps.orders.guest import order_url_for, review_url_for
+
+    order, _ = _guest_order(product_with_variant_and_stock, governorate, shipping_setup, deliver=False)
+    assert review_url_for(order) == order_url_for(order)

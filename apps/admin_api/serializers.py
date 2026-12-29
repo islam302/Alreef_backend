@@ -59,6 +59,9 @@ class AdminOrderListSerializer(serializers.ModelSerializer):
     # delivered, reviews its items). Staff paste it into the WhatsApp review
     # request. The same link the order emails carry; it holds no token.
     order_url = serializers.SerializerMethodField()
+    # The link in the WhatsApp review request: order_url, already unlocked for
+    # a delivered guest order.
+    review_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -66,7 +69,7 @@ class AdminOrderListSerializer(serializers.ModelSerializer):
             "id", "order_number", "status", "customer_name", "customer_phone", "customer_email",
             "payment_method", "is_cod", "grand_total", "currency", "item_count", "created_at",
             "source", "source_paid", "first_source", "heard_from", "whatsapp_confirmed_at", "delivered_at",
-            "order_url",
+            "order_url", "review_url",
         ]
 
     def get_is_cod(self, obj) -> bool:
@@ -79,6 +82,11 @@ class AdminOrderListSerializer(serializers.ModelSerializer):
         from apps.orders.guest import order_url_for
 
         return order_url_for(obj)
+
+    def get_review_url(self, obj) -> str:
+        from apps.orders.guest import review_url_for
+
+        return review_url_for(obj)
 
 
 #: Metadata keys an operator may see. Everything else on `Payment.metadata` is
