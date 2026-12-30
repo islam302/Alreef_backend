@@ -24,7 +24,7 @@ from django.http import HttpResponse
 from django.utils.html import strip_tags
 from django.views.decorators.http import require_GET
 
-from apps.catalog.feed_titles import item_title, weight_range
+from apps.catalog.feed_titles import _clean_name, _words, item_title, weight_range
 from apps.catalog.models import VideoProvider
 from apps.catalog.views import _published_products
 from apps.core.frontend_links import canonical_storefront_url
@@ -52,6 +52,8 @@ THIN_DESCRIPTION = 120
 # and dates (support.google.com/merchants/answer/6324468).
 _NOT_THE_PRODUCT = re.compile(
     r"https?://|ج\.م|شحن|توصيل|بنوصّل|الدفع|لفترة محدودة|العرض لحد|في الجدول"
+    # Orders, prices without a number, other products and other pages of the site.
+    r"|كلّمنا قبل الطلب|بيتقال في السوق|في سعره|بتقارن السعر|قارن سعر|أنسب لها|المتاح في الريف|الأسئلة الشائعة"
 )
 INFANT_NOTE = "العسل مش مناسب للأطفال أقل من سنة."
 SHIPPING_COUNTRY = "EG"
@@ -291,6 +293,44 @@ def _about_the_product(text: str) -> str:
     return "\n".join(kept)
 
 
+def _spec_line(product, variant, own: str) -> str:
+    """
+    Net weight, ingredients, nectar, packaging and origin of this size, from the
+    product record. Google wants the details that define the product, and a
+    description of its own for each size (support.google.com/merchants/answer/6324468).
+    Ingredients the text already names are not said twice.
+    """
+    from apps.catalog.feed_details import PACKAGING, _text
+
+    food, about = product.food_metadata or {}, product.honey_metadata or {}
+    between, label = weight_range(variant), _size_label(variant)
+    facts = []
+    if between:
+        facts.append(("الوزن", label))
+    elif variant.weight_grams:
+        facts.append(("الوزن الصافي", label))
+    elif _VOLUME.search(label):
+        facts.append(("الحجم", label))
+    ingredients = _text(food.get("ingredients")).rstrip(".")
+    if ingredients and not all(p.strip() in own for p in re.split(r"[،؛]", re.sub(r"[()]", "،", ingredients))):
+        facts.append(("المكونات", ingredients))
+    nectar = _text(about.get("floral_source"))
+    if nectar.startswith("زهر"):
+        facts.append(("مصدر الرحيق", nectar))
+    facts.append(("العبوة", PACKAGING.get(product.packaging_type or "", "")))
+    facts.append(("المنشأ", _text(about.get("origin"))))
+    return " ".join(f"{name}: {value}." for name, value in facts if value)
+
+
+def _with_facts(product, variant, own: str) -> str:
+    """The product's name if the opening line lacks it, the opening line, the facts, the rest."""
+    first, _, rest = own.partition("\n")
+    name = _clean_name(product)
+    if not all(word in first for word in _words(name)):
+        first = f"{name}. {first}".strip()
+    return "\n".join(part for part in (first, _spec_line(product, variant, own), rest) if part)
+
+
 def _description(product, own: str, label: str) -> str:
     """The shop's own text, padded with page facts only when it is thin."""
     if len(own) >= THIN_DESCRIPTION:
@@ -363,7 +403,9 @@ def build_feed(request) -> bytes:
             _g(item, "id", variant.sku)
             _g(item, "item_group_id", product.sku or product.pk)
             ET.SubElement(item, "title").text = _clean(title)
-            ET.SubElement(item, "description").text = _clean(_description(product, own, _size_label(variant)))[:MAX_DESCRIPTION]
+            ET.SubElement(item, "description").text = _clean(_description(
+                product, _with_facts(product, variant, own) if len(own) >= THIN_DESCRIPTION else own, _size_label(variant),
+            ))[:MAX_DESCRIPTION]
             ET.SubElement(item, "link").text = canonical_storefront_url(f"/product/{product.slug}", **query)
             _g(item, "image_link", request.build_absolute_uri(images[0].image.url))
             for extra in images[1 : 1 + MAX_ADDITIONAL_IMAGES]:

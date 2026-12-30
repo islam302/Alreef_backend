@@ -24,10 +24,47 @@ def test_a_bundle_keeps_its_list():
     assert _about_the_product(text) == "العرض فيه:\n- نص كيلو عسل الموالح\n- نص كيلو عسل نوارة البرسيم"
 
 
+def test_shop_talk_and_comparisons_go_too():
+    text = (
+        "عسل حبة البركة لونه غامق. وفي الحلويات طعمه بيغطي، فالبرسيم أنسب لها.\n"
+        "من الزهر ولا مضاف له الحبة:\nالاسم بيتقال في السوق على الاتنين. لو الفرق يهمك، كلّمنا قبل الطلب.\n"
+        "تقطع منه على قدك. أول مرة؟ الخطوات في الأسئلة الشائعة على الصفحة."
+    )
+    assert _about_the_product(text) == "عسل حبة البركة لونه غامق.\nتقطع منه على قدك."
+
+
 def test_warnings_stay_and_empty_text_is_fine():
     text = "لو عندك حساسية سمسم، اسألنا على واتساب قبل ما تطلب.\nالعسل مش مناسب للأطفال أقل من سنة."
     assert _about_the_product(text) == text
     assert _about_the_product("") == ""
+
+
+def test_each_size_says_its_own_weight_and_facts():
+    from types import SimpleNamespace as NS
+
+    from apps.catalog.feeds import _with_facts
+
+    product = NS(name_ar="عسل الموالح", packaging_type="jar", honey_metadata={"floral_source": "زهر الموالح"},
+                 food_metadata={"ingredients": "عسل نحل طبيعي 100%"})
+    small = NS(weight_grams=450, name_suffix="450 جم")
+    assert _with_facts(product, small, "عسل الموالح من البرتقال.\nطعمه خفيف.") == (
+        "عسل الموالح من البرتقال.\n"
+        "الوزن الصافي: 450 جم. المكونات: عسل نحل طبيعي 100%. مصدر الرحيق: زهر الموالح. العبوة: برطمان.\n"
+        "طعمه خفيف."
+    )
+
+
+def test_ingredients_are_not_said_twice_and_the_name_comes_first():
+    from types import SimpleNamespace as NS
+
+    from apps.catalog.feeds import _with_facts
+
+    product = NS(name_ar="عرض المختوم شامل الشحن", packaging_type="", honey_metadata={},
+                 food_metadata={"ingredients": "تمر، مكسرات (لوز، كاجو)"})
+    jar = NS(weight_grams=950, name_suffix="950 جم")
+    assert _with_facts(product, jar, "مكوّناته: تمر، مكسرات (لوز، كاجو).") == (
+        "المختوم. مكوّناته: تمر، مكسرات (لوز، كاجو).\nالوزن الصافي: 950 جم."
+    )
 
 
 def test_honey_always_carries_the_under_one_year_note():
